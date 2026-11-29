@@ -16,7 +16,10 @@ namespace CE::Editor {
                 virtual void Draw() = 0;
                 void SetWindowOpen(bool open) { mWindowOpen = open; };
                 bool IsWindowOpen() const { return mWindowOpen; };
+                
+                bool ShowInMainToolbar() const { return mShowInMainToolbar; }
             protected:
+                bool mShowInMainToolbar = true; // NOLINT
                 bool mWindowOpen = true; // NOLINT
                 EditorInstance& mEditorInstance; // NOLINT
         };

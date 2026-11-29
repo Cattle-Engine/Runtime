@@ -5,8 +5,12 @@
 #include "ce_runtime/common/misc/gameinfo.hpp"
 #include "ce_runtime/common/fs/ifile_stream.hpp"
 #include "ce_editor/project.hpp"
+#include <algorithm>
+#include <cctype>
 #include <exception>
+#include <filesystem>
 #include <stdexcept>
+#include <string>
 
 namespace CE::Editor {
     namespace {
@@ -29,6 +33,22 @@ namespace CE::Editor {
             std::transform(s.begin(), s.end(), s.begin(),
                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return s;
+        }
+
+        // Tool names / versions end up in paths, so keep them boring.
+        bool IsSafeVersion(const std::string& v) {
+            if (v.empty() || v.front() == '.') return false;
+            return std::all_of(v.begin(), v.end(), [](unsigned char c) {
+                return std::isalnum(c) || c == '.' || c == '-' || c == '_' || c == '+';
+            });
+        }
+
+        bool IsSafeRelativePath(const std::filesystem::path& p) {
+            if (p.empty() || p.is_absolute() || p.has_root_name() || p.has_root_directory()) return false;
+            for (const auto& c : p) {
+                if (c == "..") return false;
+            }
+            return true;
         }
 
         CE::Common::WindowMode ParseWindowMode(const std::string& text) {
@@ -106,6 +126,67 @@ namespace CE::Editor {
 
             return {};
         }
+
+        // Fills a ProjectManifest from the root of ce_project.yaml. Optional keys
+        // that are missing keep the defaults declared in ce_project_manifest.hpp.
+        // (The `gameinfo:` section is handled separately by ParseGameInfo.)
+        ProjectManifest ParseProjectManifest(const YAML::Node& m, uint32_t supported_version) {
+            const ProjectManifest defaults{};
+            ProjectManifest pm{};
+
+            pm.manifest_version = Required<uint32_t>(m, "manifest_version");
+            if (pm.manifest_version != supported_version) {
+                throw std::runtime_error("unsupported project manifest version " +
+                                         std::to_string(pm.manifest_version));
+            }
+
+            pm.toolchain = Required<std::string>(m, "toolchain");
+            pm.build_output = Optional<std::string>(m, "build_output", defaults.build_output.string());
+            pm.game_data_file = Optional<std::string>(m, "game_data_file", defaults.game_data_file);
+            pm.script_dir = Optional<std::string>(m, "script_dir", defaults.script_dir.string());
+            pm.script_startup_file = Optional<std::string>(m, "script_startup_file", defaults.script_startup_file);
+
+            // If the key is present it replaces the default list.
+            if (const YAML::Node a = m["assets"]) {
+                pm.assets.clear();
+                for (const YAML::Node& p : a) pm.assets.emplace_back(p.as<std::string>());
+            }
+
+            if (const YAML::Node e = m["exclude"]) {
+                pm.exclude.clear();
+                for (const YAML::Node& p : e) pm.exclude.push_back(p.as<std::string>());
+            }
+
+            if (const YAML::Node sh = m["shaders"]) {
+                if (!sh.IsMap()) throw std::runtime_error("'shaders' must be a map");
+                const ShaderConfig& sd = defaults.shaders;
+                pm.shaders.source_dir = Optional<std::string>(sh, "source_dir", sd.source_dir.string());
+                pm.shaders.compiler = Optional<std::string>(sh, "compiler", sd.compiler);
+                pm.shaders.compiler_version = Optional<std::string>(sh, "compiler_version", sd.compiler_version);
+                pm.shaders.target_env = Optional<std::string>(sh, "target_env", sd.target_env);
+                if (const YAML::Node inc = sh["include"]) {
+                    for (const YAML::Node& p : inc) pm.shaders.include_dirs.emplace_back(p.as<std::string>());
+                }
+            }
+
+            // Validation
+            if (!IsSafeVersion(pm.shaders.compiler)) {
+                throw std::runtime_error("shaders.compiler must be a plain tool name");
+            }
+            if (pm.shaders.compiler_version != "latest" && !IsSafeVersion(pm.shaders.compiler_version)) {
+                throw std::runtime_error("shaders.compiler_version is not a valid version");
+            }
+
+            const std::filesystem::path data_name(pm.game_data_file);
+            if (data_name.empty() || data_name.filename() != data_name) {
+                throw std::runtime_error("game_data_file must be a plain file name");
+            }
+            if (!IsSafeRelativePath(pm.script_startup_file)) {
+                throw std::runtime_error("script_startup_file must be a relative path inside script_dir");
+            }
+
+            return pm;
+        }
     }
     
     Project::Project(Common::FS::VFS::VFS& vfs, std::string_view vfs_project_root)
@@ -138,16 +219,30 @@ namespace CE::Editor {
             );
         }
 
-        const YAML::Node m = YAML::Load(*content);
-        const YAML::Node gi = m["gameinfo"];
-        if (!gi || !gi.IsMap()) {
-            throw std::runtime_error("Missing 'gameinfo' section in: " + manifest_vfs_path);
-        }
+        try {
+            const YAML::Node m = YAML::Load(*content);
 
-        mGameInfo = ParseGameInfo(gi);
-        std::string gi_error = ValidateGameInfo(mGameInfo);
-        if (!gi_error.empty()) {
-            throw std::runtime_error("Gameinfo validation error: " + gi_error);
+            // Everything except gameinfo -> mProjectManifest
+            mProjectManifest = ParseProjectManifest(m, kSupportedProjectVersion);
+
+            // gameinfo -> mGameInfo
+            const YAML::Node gi = m["gameinfo"];
+            if (!gi || !gi.IsMap()) {
+                throw std::runtime_error("Missing 'gameinfo' section in: " + manifest_vfs_path);
+            }
+
+            mGameInfo = ParseGameInfo(gi);
+            mGameInfo.dataFileName = mProjectManifest.game_data_file;
+
+            const std::string gi_error = ValidateGameInfo(mGameInfo);
+            if (!gi_error.empty()) {
+                throw std::runtime_error("Gameinfo validation error: " + gi_error);
+            }
+            if (!IsSafeRelativePath(mGameInfo.startupFileName)) {
+                throw std::runtime_error("Gameinfo validation error: startup_file must be a relative path");
+            }
+        } catch (const YAML::Exception& e) {
+            throw std::runtime_error("Failed to parse '" + manifest_vfs_path + "': " + e.what());
         }
     }
 

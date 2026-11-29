@@ -93,11 +93,21 @@ namespace CE::Editor {
                 );
             }
 
-            std::string imgui_config = in.Value<std::string>("theme_internal_name", "");
+            auto imgui_config = in.Value<std::string>("imgui_config", "");
             if (!imgui_config.empty()) ImGui::LoadIniSettingsFromMemory(imgui_config.c_str());
 
-            auto theme_name = in.Value<std::string>("theme_internal_name", "org.cattle_engine.editor_themes.system_default");
-            mInstance.mThemeManager->SetTheme("org.cattle_engine.editor_themes.system_default", true);
+            auto theme_name = in.Value<std::string>(
+                "theme_internal_name", 
+                "org.cattle_engine.editor_themes.system_default"
+            );
+            
+            if (auto themer = mInstance.mThemeManager->SetTheme(theme_name, true); !themer) {
+                CE_LOG(
+                    LogLevel::Warn, 
+                    "[EditorState] Failed to restore theme, {}, {}", 
+                    theme_name, themer.GetError().message
+                );
+            }
 
             auto recent_projects = in.Value<TDF::Array>(
                 "last_open_projs",

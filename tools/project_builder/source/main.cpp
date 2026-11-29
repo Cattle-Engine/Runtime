@@ -35,6 +35,7 @@
 #include "platforms.hpp"
 #include "yaml-cpp/yaml.h"
 
+#include "ce_common/ce_project_manifest.hpp"
 #include "gameinfo.hpp"
 #include <yaml-cpp/exceptions.h>
 
@@ -92,27 +93,14 @@ constexpr std::uint32_t ToUint32(T value) {
     return static_cast<std::uint32_t>(value);
 }
 
-struct ShaderConfig {
-    FS::path source_dir = "shaders";      // relative to the project root
-    std::string compiler = "glslc";       // tool name in the release manifest
-    std::string compiler_version = "latest";
-    std::string target_env;               // e.g. vulkan1.2 (empty = compiler default)
-    std::vector<FS::path> include_dirs;   // relative to the project root
-};
+// The project manifest layout (everything except `gameinfo`) now lives in
+// ce_common/ce_project_manifest.hpp so the editor and ce_griller share it.
+using ShaderConfig = CE::Editor::ShaderConfig;
+using ProjectManifest = CE::Editor::ProjectManifest;
 
 struct CEBuildInfo {
-    uint32_t manifest_version = 0;
-
-    std::vector<FS::path> asset_paths;
-    std::vector<std::string> exclude_files;
-
-    FS::path script_dir;
-    ShaderConfig shaders;
-    FS::path build_output;
-    std::string game_data_file_name;
-    std::string script_startup_file;   // source to compile, relative to script_dir
-    std::string toolchain_needed;
-    CE::GameInfo gameinfo;
+    ProjectManifest manifest;   // shared with the editor
+    CE::GameInfo gameinfo;      // parsed from the `gameinfo:` section
 };
 
 struct Options {
@@ -1407,6 +1395,9 @@ bool WriteGameinfoTxt(const CE::GameInfo& g, const FS::path& path) {
     return static_cast<bool>(f);
 }
 
+// Fills `info.manifest` (the shared CE::Editor::ProjectManifest) and
+// `info.gameinfo` from <root>/ce_project.yaml. Anything optional that is
+// missing from the file keeps the default declared in ce_project_manifest.hpp.
 bool LoadProject(const FS::path& root, CEBuildInfo& info) {
     const FS::path manifest_path = root / kProjectManifestName;
     if (!FS::exists(manifest_path)) {
@@ -1417,60 +1408,65 @@ bool LoadProject(const FS::path& root, CEBuildInfo& info) {
     try {
         const YAML::Node m = YAML::LoadFile(manifest_path.string());
 
-        info.manifest_version = Required<uint32_t>(m, "manifest_version");
-        if (info.manifest_version != kSupportedProjectVersion) {
+        info.manifest = ProjectManifest{};
+        ProjectManifest& pm = info.manifest;
+        const ProjectManifest defaults{};  // for Optional<> fallbacks
+
+        pm.manifest_version = Required<uint32_t>(m, "manifest_version");
+        if (pm.manifest_version != kSupportedProjectVersion) {
             std::cerr << "ce_griller: unsupported project manifest version "
-                      << info.manifest_version << "\n";
+                      << pm.manifest_version << "\n";
             return false;
         }
 
-        info.toolchain_needed = Required<std::string>(m, "toolchain");
-        info.build_output = Optional<std::string>(m, "build_output", "build");
-        info.game_data_file_name = Optional<std::string>(m, "game_data_file", "data.tcf");
-        info.script_dir = Optional<std::string>(m, "script_dir", "scripts");
-        info.script_startup_file = Required<std::string>(m, "script_startup_file");
+        pm.toolchain = Required<std::string>(m, "toolchain");
+        pm.build_output = Optional<std::string>(m, "build_output", defaults.build_output.string());
+        pm.game_data_file = Optional<std::string>(m, "game_data_file", defaults.game_data_file);
+        pm.script_dir = Optional<std::string>(m, "script_dir", defaults.script_dir.string());
+        pm.script_startup_file = Optional<std::string>(m, "script_startup_file", defaults.script_startup_file);
 
-        info.shaders = ShaderConfig{};
+        pm.shaders = ShaderConfig{};
         if (const YAML::Node sh = m["shaders"]) {
             if (!sh.IsMap()) throw std::runtime_error("'shaders' must be a map");
-            info.shaders.source_dir = Optional<std::string>(sh, "source_dir", "shaders");
-            info.shaders.compiler = Optional<std::string>(sh, "compiler", "glslc");
-            info.shaders.compiler_version = Optional<std::string>(sh, "compiler_version", "latest");
-            info.shaders.target_env = Optional<std::string>(sh, "target_env", "");
+            const ShaderConfig& sd = defaults.shaders;
+            pm.shaders.source_dir = Optional<std::string>(sh, "source_dir", sd.source_dir.string());
+            pm.shaders.compiler = Optional<std::string>(sh, "compiler", sd.compiler);
+            pm.shaders.compiler_version = Optional<std::string>(sh, "compiler_version", sd.compiler_version);
+            pm.shaders.target_env = Optional<std::string>(sh, "target_env", sd.target_env);
             if (const YAML::Node inc = sh["include"]) {
-                for (const YAML::Node& p : inc) info.shaders.include_dirs.emplace_back(p.as<std::string>());
+                for (const YAML::Node& p : inc) pm.shaders.include_dirs.emplace_back(p.as<std::string>());
             }
         }
-        if (!IsSafeVersion(info.shaders.compiler)) {
+        if (!IsSafeVersion(pm.shaders.compiler)) {
             throw std::runtime_error("shaders.compiler must be a plain tool name");
         }
-        if (info.shaders.compiler_version != "latest" && !IsSafeVersion(info.shaders.compiler_version)) {
+        if (pm.shaders.compiler_version != "latest" && !IsSafeVersion(pm.shaders.compiler_version)) {
             throw std::runtime_error("shaders.compiler_version is not a valid version");
         }
 
-        info.asset_paths.clear();
+        // If the key is present it replaces the default list; otherwise the
+        // default from the shared header is kept.
         if (const YAML::Node a = m["assets"]) {
-            for (const YAML::Node& p : a) info.asset_paths.emplace_back(p.as<std::string>());
-        } else {
-            info.asset_paths.emplace_back("assets");
+            pm.assets.clear();
+            for (const YAML::Node& p : a) pm.assets.emplace_back(p.as<std::string>());
         }
 
-        info.exclude_files.clear();
         if (const YAML::Node e = m["exclude"]) {
-            for (const YAML::Node& p : e) info.exclude_files.push_back(p.as<std::string>());
+            pm.exclude.clear();
+            for (const YAML::Node& p : e) pm.exclude.push_back(p.as<std::string>());
         }
 
         const YAML::Node gi = m["gameinfo"];
         if (!gi || !gi.IsMap()) throw std::runtime_error("missing 'gameinfo' section");
         info.gameinfo = ParseGameInfo(gi);
-        info.gameinfo.dataFileName = info.game_data_file_name;
+        info.gameinfo.dataFileName = pm.game_data_file;
 
-        const FS::path data_name(info.game_data_file_name);
+        const FS::path data_name(pm.game_data_file);
         if (data_name.empty() || data_name.filename() != data_name) {
             throw std::runtime_error("game_data_file must be a plain file name");
         }
 
-        if (!IsSafeRelativePath(info.script_startup_file)) {
+        if (!IsSafeRelativePath(pm.script_startup_file)) {
             throw std::runtime_error("script_startup_file must be a relative path inside script_dir");
         }
         if (!IsSafeRelativePath(info.gameinfo.startupFileName)) {
@@ -1521,8 +1517,9 @@ FS::path HostTool(const FS::path& host_toolchain, const std::string& name) {
 // Script sources (*.as, *.ceas) are skipped; they're compiled separately.
 bool StageAssets(const FS::path& project_root, const CEBuildInfo& info, const FS::path& staging) {
     std::error_code ec;
+    const ProjectManifest& pm = info.manifest;
 
-    for (const FS::path& asset : info.asset_paths) {
+    for (const FS::path& asset : pm.assets) {
         const FS::path src = project_root / asset;
 
         if (!FS::exists(src)) {
@@ -1531,7 +1528,7 @@ bool StageAssets(const FS::path& project_root, const CEBuildInfo& info, const FS
         }
 
         if (FS::is_regular_file(src)) {
-            if (IsExcluded(src.filename(), info.exclude_files) || IsScriptSource(src)) continue;
+            if (IsExcluded(src.filename(), pm.exclude) || IsScriptSource(src)) continue;
             FS::copy_file(src, staging / src.filename(), FS::copy_options::overwrite_existing, ec);
             if (ec) {
                 std::cerr << "ce_griller: copy failed: " << ec.message() << "\n";
@@ -1543,7 +1540,7 @@ bool StageAssets(const FS::path& project_root, const CEBuildInfo& info, const FS
         for (FS::recursive_directory_iterator it(src), end; it != end; ++it) {
             const FS::path rel = FS::relative(it->path(), src);
 
-            if (IsExcluded(rel, info.exclude_files)) {
+            if (IsExcluded(rel, pm.exclude)) {
                 if (it->is_directory()) it.disable_recursion_pending();
                 continue;
             }
@@ -1600,7 +1597,9 @@ bool IsShaderSource(const FS::path& p) {
 // the first time it's needed. Does nothing if there are no shader sources.
 bool CompileUserShaders(const FS::path& project_root, const CEBuildInfo& info,
                         const FS::path& staging, bool debug, bool verbose) {
-    const FS::path src_dir = project_root / info.shaders.source_dir;
+    const ShaderConfig& shaders = info.manifest.shaders;
+
+    const FS::path src_dir = project_root / shaders.source_dir;
     if (!FS::is_directory(src_dir)) return true;
 
     std::vector<FS::path> sources;
@@ -1616,28 +1615,28 @@ bool CompileUserShaders(const FS::path& project_root, const CEBuildInfo& info,
     std::sort(sources.begin(), sources.end());
 
     FS::path compiler;
-    if (!EnsureTool(info.shaders.compiler, info.shaders.compiler_version, compiler)) return false;
+    if (!EnsureTool(shaders.compiler, shaders.compiler_version, compiler)) return false;
 
-    const bool glslang = ToLower(info.shaders.compiler).find("glslang") != std::string::npos;
+    const bool glslang = ToLower(shaders.compiler).find("glslang") != std::string::npos;
 
     std::vector<std::string> base = {compiler.string()};
     if (glslang) {
         base.emplace_back("-V");
         if (debug) { base.emplace_back("-g"); base.emplace_back("-Od"); }
-        if (!info.shaders.target_env.empty()) {
+        if (!shaders.target_env.empty()) {
             base.emplace_back("--target-env");
-            base.push_back(info.shaders.target_env);
+            base.push_back(shaders.target_env);
         }
     } else {  // glslc
         if (debug) { base.emplace_back("-g"); base.emplace_back("-O0"); }
         else base.emplace_back("-O");
-        if (!info.shaders.target_env.empty()) {
-            base.push_back("--target-env=" + info.shaders.target_env);
+        if (!shaders.target_env.empty()) {
+            base.push_back("--target-env=" + shaders.target_env);
         }
     }
 
     std::vector<FS::path> includes = {src_dir};
-    for (const FS::path& inc : info.shaders.include_dirs) includes.push_back(project_root / inc);
+    for (const FS::path& inc : shaders.include_dirs) includes.push_back(project_root / inc);
     for (const FS::path& inc : includes) {
         if (glslang) {
             base.push_back("-I" + inc.string());
@@ -1648,7 +1647,7 @@ bool CompileUserShaders(const FS::path& project_root, const CEBuildInfo& info,
     }
 
     std::cout << "Compiling " << sources.size() << " shader(s) with "
-              << info.shaders.compiler << (debug ? " (debug)" : "") << "...\n";
+              << shaders.compiler << (debug ? " (debug)" : "") << "...\n";
 
     for (const FS::path& src : sources) {
         FS::path out = staging / kToolchainShaderDir / FS::relative(src, src_dir);
@@ -1678,8 +1677,8 @@ bool CompileScripts(const FS::path& host_toolchain, const FS::path& project_root
         return false;
     }
 
-    const FS::path script_dir = project_root / info.script_dir;
-    const FS::path input = script_dir / info.script_startup_file;
+    const FS::path script_dir = project_root / info.manifest.script_dir;
+    const FS::path input = script_dir / info.manifest.script_startup_file;
 
     if (!FS::exists(input)) {
         std::cerr << "ce_griller: startup script source does not exist: " << input.string() << "\n";
@@ -1817,30 +1816,38 @@ bool CreateNewProject(const Options& options) {
         std::vector<InstalledToolchain> installed;
         LoadInstalled(installed);
         const auto newest = NewestInstalled(installed, CurrentPlatform());
-        const std::string toolchain = newest ? newest->version : "";
+
+        // Start from the shared defaults so new projects always match what the
+        // editor and the build step expect.
+        ProjectManifest pm;
+        pm.toolchain = newest ? newest->version : "";
         if (!newest) {
             std::cerr << "ce_griller: warning: no toolchain installed; set 'toolchain' in "
                       << kProjectManifestName << " (try: ce_griller toolchain install latest)\n";
         }
 
-        FS::create_directories(root / "assets");
-        FS::create_directories(root / "scripts");
-        FS::create_directories(root / "shaders");
+        FS::create_directories(root / pm.script_dir);
+        FS::create_directories(root / pm.shaders.source_dir);
+        for (const FS::path& a : pm.assets) FS::create_directories(root / a);
 
         YAML::Emitter e;
         e << YAML::BeginMap;
         e << YAML::Key << "manifest_version" << YAML::Value << kSupportedProjectVersion;
-        e << YAML::Key << "toolchain" << YAML::Value << toolchain;
-        e << YAML::Key << "build_output" << YAML::Value << "build";
-        e << YAML::Key << "game_data_file" << YAML::Value << "data.tcf";
-        e << YAML::Key << "script_dir" << YAML::Value << "scripts";
-        e << YAML::Key << "script_startup_file" << YAML::Value << "main.as";
-        e << YAML::Key << "assets" << YAML::Value << YAML::BeginSeq << "assets" << YAML::EndSeq;
-        e << YAML::Key << "exclude" << YAML::Value << YAML::BeginSeq << ".DS_Store" << YAML::EndSeq;
+        e << YAML::Key << "toolchain" << YAML::Value << pm.toolchain;
+        e << YAML::Key << "build_output" << YAML::Value << pm.build_output.generic_string();
+        e << YAML::Key << "game_data_file" << YAML::Value << pm.game_data_file;
+        e << YAML::Key << "script_dir" << YAML::Value << pm.script_dir.generic_string();
+        e << YAML::Key << "script_startup_file" << YAML::Value << pm.script_startup_file;
+        e << YAML::Key << "assets" << YAML::Value << YAML::BeginSeq;
+        for (const FS::path& a : pm.assets) e << a.generic_string();
+        e << YAML::EndSeq;
+        e << YAML::Key << "exclude" << YAML::Value << YAML::BeginSeq;
+        for (const std::string& x : pm.exclude) e << x;
+        e << YAML::EndSeq;
         e << YAML::Key << "shaders" << YAML::Value << YAML::BeginMap;
-        e << YAML::Key << "source_dir" << YAML::Value << "shaders";
-        e << YAML::Key << "compiler" << YAML::Value << "glslc";
-        e << YAML::Key << "compiler_version" << YAML::Value << "latest";
+        e << YAML::Key << "source_dir" << YAML::Value << pm.shaders.source_dir.generic_string();
+        e << YAML::Key << "compiler" << YAML::Value << pm.shaders.compiler;
+        e << YAML::Key << "compiler_version" << YAML::Value << pm.shaders.compiler_version;
         e << YAML::EndMap;
         e << YAML::Key << "gameinfo" << YAML::Value << YAML::BeginMap;
         e << YAML::Key << "game_name" << YAML::Value << name;
@@ -1891,6 +1898,8 @@ bool BuildProject(const Options& options) {
             return false;
         }
 
+        const ProjectManifest& pm = info.manifest;
+
         // Resolve toolchains: build tools come from the host toolchain, the
         // runtime libraries come from the target platform's toolchain.
         std::vector<InstalledToolchain> installed;
@@ -1900,14 +1909,14 @@ bool BuildProject(const Options& options) {
         const std::string target_platform = TargetPlatform(options);
 
         FS::path host_dir;
-        if (!ResolveToolchain(installed, info.toolchain_needed, host_platform, host_dir)) return false;
+        if (!ResolveToolchain(installed, pm.toolchain, host_platform, host_dir)) return false;
 
         FS::path target_dir = host_dir;
         if (target_platform != host_platform) {
-            if (!ResolveToolchain(installed, info.toolchain_needed, target_platform, target_dir)) return false;
+            if (!ResolveToolchain(installed, pm.toolchain, target_platform, target_dir)) return false;
         }
 
-        const FS::path out_dir = root / info.build_output;
+        const FS::path out_dir = root / pm.build_output;
         const FS::path staging = out_dir / ".staging";
 
         std::error_code ec;
@@ -1919,7 +1928,7 @@ bool BuildProject(const Options& options) {
         }
 
         std::cout << "Building for " << target_platform << " with toolchain "
-                  << info.toolchain_needed << (options.debug ? " (debug)" : "") << "...\n";
+                  << pm.toolchain << (options.debug ? " (debug)" : "") << "...\n";
 
         std::cout << "Staging assets...\n";
         if (!StageAssets(root, info, staging)) return false;
@@ -1932,14 +1941,14 @@ bool BuildProject(const Options& options) {
         }
 
         if (!CompileScripts(host_dir, root, info, staging, options.debug, verbose)) return false;
-        if (!PackDataFile(host_dir, staging, out_dir / info.game_data_file_name, verbose)) return false;
+        if (!PackDataFile(host_dir, staging, out_dir / pm.game_data_file, verbose)) return false;
 
         std::cout << "Copying runtime...\n";
         if (!CopyRuntimeFiles(target_dir, target_platform, out_dir)) return false;
 
         {
             std::ofstream cfg(out_dir / "path.cfg", std::ios::trunc);
-            cfg << info.game_data_file_name << "\n";
+            cfg << pm.game_data_file << "\n";
             if (!cfg) {
                 std::cerr << "ce_griller: failed to write path.cfg\n";
                 return false;
