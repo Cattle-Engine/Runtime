@@ -1,0 +1,32 @@
+# CE TDF format
+0   string   TDF   CE Typed Data Format
+!:mime   application/vnd.ce.tdf
+!:ext    tdf
+
+# Version 0x20
+>3  byte     0x20
+
+# Null
+>>4 byte     0x00   (Null)
+# Bool
+>>4 byte     0x01   (Bool)
+# Int32
+>>4 byte     0x02   (Int32)
+# UInt32
+>>4 byte     0x03   (UInt32)
+# Int64
+>>4 byte     0x04   (Int64)
+# UInt64
+>>4 byte     0x05   (UInt64)
+# Float
+>>4 byte     0x06   (Float)
+# Double
+>>4 byte     0x07   (Double)
+# String
+>>4 byte     0x08   (String)
+# Bytes
+>>4 byte     0x09   (Bytes)
+# Object
+>>4 byte     0x0A   (Object)
+# Array
+>>4 byte     0x0B   (Array)

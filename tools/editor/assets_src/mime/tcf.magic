@@ -1,0 +1,33 @@
+# Magic(5) entry for TCF archives (header layout, version 3)
+#
+# 0x00  3  magic "TCF"
+# 0x03  1  version
+# 0x04  1  endianness (0 = little, 1 = big)
+# 0x05  3  reserved (zero)
+# 0x08  8  file_info_offset
+# 0x10  8  file_count
+# 0x18  8  data_offset
+# 0x20  4  header crc32
+# 0x24  8  directory_table_offset
+# 0x2C  8  directory_count
+
+0	name	tcf-fields
+>0x10	ulequad	x	\b, %llu files
+>0x2C	ulequad	x	\b, %llu directories
+>0x18	ulequad	x	\b, data offset %#llx
+>0x08	ulequad	x	\b, file table offset %#llx
+>0x24	ulequad	x	\b, directory table offset %#llx
+>0x20	ulelong	x	\b, header CRC32 %#x
+
+0	string		TCF
+>4	ubyte		<2
+>>5	ubeshort	0
+>>>7	ubyte		0		TCF archive
+!:mime	application/vnd.ce.tcf
+!:ext	tcf
+>>>>3	ubyte		x		\b, version %u
+>>>>3	ubyte		!3		\b (unsupported version)
+>>>>4	ubyte		0		\b, little-endian
+>>>>>0	use		tcf-fields
+>>>>4	ubyte		1		\b, big-endian
+>>>>>0	use		^tcf-fields

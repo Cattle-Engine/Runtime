@@ -1,9 +1,49 @@
+
 #include <imgui.h>
 #include <imgui_internal.h>
+
+#include "ce_common/tracelog.hpp"
 
 #include "ce_editor/ui/layout.hpp"
 
 namespace CE::Editor::UI {
+    namespace {
+        void FindDockNodes(
+            ImGuiDockNode* node,
+            ImGuiID& left,
+            ImGuiID& center,
+            ImGuiID& right,
+            ImGuiID& top,
+            ImGuiID& bottom
+        ) {
+            if (!node)
+                return;
+
+            if (node->IsLeafNode())
+                return;
+
+            ImGuiDockNode* child0 = node->ChildNodes[0];
+            ImGuiDockNode* child1 = node->ChildNodes[1];
+
+            if (!child0 || !child1)
+                return;
+
+            if (child0->IsLeafNode() && child1->IsLeafNode()) {
+                if (node->SplitAxis == ImGuiAxis_X) {
+                    left = child0->ID;
+                    center = child1->ID;
+                }
+                else {
+                    top = child0->ID;
+                    bottom = child1->ID;
+                }
+            }
+
+            FindDockNodes(child0, left, center, right, top, bottom);
+            FindDockNodes(child1, left, center, right, top, bottom);
+        }
+    }
+
     void UILayout::Draw() {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
 
@@ -31,47 +71,75 @@ namespace CE::Editor::UI {
 
         mDockspaceID = ImGui::GetID("EditorDockspace");
 
+        if (!mInitialized)
+            InitialiseDefaultLayout();
+
         ImGui::DockSpace(
             mDockspaceID,
             ImVec2(0.0f, 0.0f),
             ImGuiDockNodeFlags_PassthruCentralNode
         );
 
-        if (!mInitialized)
-            InitialiseDefaultLayout();
-
         ImGui::End();
     }
 
     void UILayout::InitialiseDefaultLayout() {
-        if (ImGui::DockBuilderGetNode(mDockspaceID) != nullptr)
-            return;
+        ImGuiDockNode* root = ImGui::DockBuilderGetNode(mDockspaceID);
 
-        ImGui::DockBuilderAddNode(
-            mDockspaceID,
-            ImGuiDockNodeFlags_DockSpace
-        );
+        if (!root) {
+            ImGui::DockBuilderAddNode(
+                mDockspaceID,
+                ImGuiDockNodeFlags_DockSpace
+            );
 
-        ImGui::DockBuilderSetNodeSize(
-            mDockspaceID,
-            ImGui::GetMainViewport()->WorkSize
-        );
+            ImGui::DockBuilderSetNodeSize(
+                mDockspaceID,
+                ImGui::GetMainViewport()->WorkSize
+            );
 
-        mCenterNode = mDockspaceID;
+            mCenterNode = mDockspaceID;
 
-        ImGui::DockBuilderSplitNode(
-            mCenterNode,
-            ImGuiDir_Left,
-            0.22f,
-            &mLeftNode,
-            &mCenterNode
-        );
+            ImGui::DockBuilderSplitNode(
+                mCenterNode,
+                ImGuiDir_Left,
+                0.22f,
+                &mLeftNode,
+                &mCenterNode
+            );
 
-        ImGui::DockBuilderDockWindow("Project Browser", mLeftNode);
+            ImGui::DockBuilderDockWindow(
+                "Project Browser",
+                mLeftNode
+            );
 
-        ImGui::DockBuilderFinish(mDockspaceID);
+            ImGui::DockBuilderFinish(mDockspaceID);
+        }
+
+        UpdateDockNodes();
 
         mInitialized = true;
+    }
+
+    void UILayout::UpdateDockNodes() {
+        ImGuiDockNode* root = ImGui::DockBuilderGetNode(mDockspaceID);
+
+        if (!root)
+            return;
+
+        mLeftNode = 0;
+        mRightNode = 0;
+        mTopNode = 0;
+        mBottomNode = 0;
+        mCenterNode = root->ID;
+
+        FindDockNodes(
+            root,
+            mLeftNode,
+            mCenterNode,
+            mRightNode,
+            mTopNode,
+            mBottomNode
+        );
     }
 
     ImGuiID UILayout::GetDockNode(DockPosition position) const {
@@ -89,8 +157,13 @@ namespace CE::Editor::UI {
     void UILayout::DockWindow(const char* name, DockPosition position) {
         const ImGuiID node = GetDockNode(position);
 
-        if (node == 0)
+        if (node == 0) {
+            CE_LOG(
+                CECommon::LogLevel::Error,
+                "[UILayout] Dock node is zero!"
+            );
             return;
+        }
 
         ImGui::SetNextWindowDockID(node, ImGuiCond_FirstUseEver);
     }

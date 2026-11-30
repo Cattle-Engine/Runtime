@@ -19,7 +19,7 @@ namespace CE::Editor::UI {
             void DockWindow(const char* name, DockPosition position);
         private:
             void InitialiseDefaultLayout();
-
+            void UpdateDockNodes();
             ImGuiID GetDockNode(DockPosition position) const;
 
             ImGuiID mDockspaceID = 0;

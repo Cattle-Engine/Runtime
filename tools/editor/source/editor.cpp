@@ -80,6 +80,9 @@ namespace CE::Editor {
 
         CE_LOG(CECommon::LogLevel::Debug, "[EditorInstance] Creating asset editor manager and editor factories");
         mAssetEditorManger = std::make_unique<Assets::AssetEditorManager>(*this, *mVFS, "/mime/libmagic_mime.mgc");
+        mAssetEditorManger->AddMagicDatabase("/mime/tcf.mgc");
+        mAssetEditorManger->AddMagicDatabase("/mime/tdf.mgc");
+        
         mAssetEditorManger->Register<Assets::ImageViewer>("image/*");
 
         State state(*mVFS, *this);

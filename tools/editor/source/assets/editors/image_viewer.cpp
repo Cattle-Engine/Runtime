@@ -232,8 +232,8 @@ namespace CE::Editor::Assets {
                 mFitToWindow = false;
             }
 
-            // Middle mouse button to pan
-            if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+            // left mouse button to pan
+            if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
                 const ImVec2 delta = ImGui::GetIO().MouseDelta;
 
                 mPan.x += delta.x;
