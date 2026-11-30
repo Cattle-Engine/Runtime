@@ -98,10 +98,6 @@ namespace CE::Editor::UI {
                 ImGui::TextDisabled("No Project Loaded");
             } else {
                 ProjectManifest& pm = project->GetManifest();  
-
-                ImGui::TextDisabled("%s", project->GetProjectVFSRoot().c_str());
-                ImGui::Separator();
-
                 // General
                 if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen)) {
                     ImGui::BeginDisabled();
@@ -176,6 +172,122 @@ namespace CE::Editor::UI {
                     EditList("includes", sh.include_dirs,
                              [](const char* l, std::filesystem::path& p) { return InputPath(l, p); },
                              "Add include dir");
+                }
+
+                // Game Info
+                if (ImGui::CollapsingHeader("Game Info", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    CE::GameInfo& gi = project->GetGameInfo();
+
+                    InputString("Game name", gi.game_name);
+                    InputString("Game version", gi.game_version);
+
+                    // Package ID
+                    ImGui::Spacing();
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.25f, 0.2f, 1.0f));
+                    ImGui::TextUnformatted("WARNING: Changing the package ID can break user stuff!");
+                    ImGui::PopStyleColor();
+
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.35f, 0.08f, 0.06f, 0.35f));
+                    ImGui::BeginChild("PackageIDWarning", ImVec2(0, 55), ImGuiChildFlags_Borders);
+                    ImGui::TextWrapped(
+                        "The package ID is used to identify your game and may break stuff such as:\n"
+                        "save locations, settings, android package names, external tools.\n"
+                        "Changing it may require migrating existing data."
+                    );
+                    ImGui::EndChild();
+                    ImGui::PopStyleColor();
+
+                    InputString("Package ID", gi.game_package_id);
+
+                    ImGui::Spacing();
+                    ImGui::Separator();
+
+                    InputString("Code startup file", gi.startupFileName);
+                    ImGui::SetItemTooltip("File name for the output compiled script code");
+                    InputString("Window title", gi.windowTitle);
+                    ImGui::SetItemTooltip("Window title to use at startup. This can be changed in script code");
+
+                    // Window dimensions
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Window Settings");
+
+                    ImGui::InputInt("Window width", &gi.windowWidth);
+                    ImGui::SetItemTooltip("Initial window width to use at runtime. Can be overriden by user settings");
+                    ImGui::InputInt("Window height", &gi.windowHeight);
+                    ImGui::SetItemTooltip("Initial window height to use at runtime. Can be overriden by user settings");
+
+                    ImGui::InputInt("Minimum width", &gi.minWindowWidth);
+                    ImGui::InputInt("Minimum height", &gi.minWindowHeight);
+                    ImGui::InputInt("Maximum width", &gi.maxWindowWidth);
+                    ImGui::InputInt("Maximum height", &gi.maxWindowHeight);
+
+                    ImGui::Checkbox("Resizable", &gi.resizableWindow);
+                    ImGui::SetItemTooltip(
+                        "Determines whether the user can resize the game window at runtime. "
+                        "This setting cannot be changed through user settings."
+                    );
+
+                    ImGui::Checkbox("VSync", &gi.enableVSync);
+                    ImGui::SetItemTooltip(
+                        "Enables vertical synchronization to reduce screen tearing. "
+                        "Can be overridden through user settings."
+                    );
+
+                    // Window mode
+                    const char* window_modes[] = {
+                        "Windowed",
+                        "Fullscreen",
+                        "Borderless",
+                    };
+
+                    int current_mode = 0;
+
+                    switch (gi.windowMode) { // NOLINT
+                        case CE::Common::WindowMode::Windowed:
+                            current_mode = 0;
+                            break;
+                        case CE::Common::WindowMode::Fullscreen:
+                            current_mode = 1;
+                            break;
+                        case CE::Common::WindowMode::Borderless:
+                            current_mode = 2;
+                            break;
+                    }
+
+                    if (ImGui::Combo("Window mode", &current_mode, window_modes, IM_ARRAYSIZE(window_modes))) {
+                        switch (current_mode) {
+                            case 0: gi.windowMode = CE::Common::WindowMode::Windowed; break;
+                            case 1: gi.windowMode = CE::Common::WindowMode::Fullscreen; break;
+                            case 2: gi.windowMode = CE::Common::WindowMode::Borderless; break;
+                            default: break;
+                        }
+                    }
+                    ImGui::SetItemTooltip("Default window mode");
+
+                    InputString("Renderer", gi.rendererName);
+                    ImGui::SetItemTooltip("The default renderer to be used at runtime. This can be overriden by user settings");
+                    InputString("Window icon", gi.windowIcon);
+                    ImGui::SetItemTooltip("The default window icon that CE loads at runtime.");
+
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Focus Behaviour");
+
+
+                    ImGui::Checkbox(
+                        "Pause rendering when focus is lost (windowed)",
+                        &gi.pauseRenderingWhenFocusLostInWindowedMode
+                    );
+                    ImGui::SetItemTooltip(
+                        "When enabled CE stops emitting the 'Update' event, and stops calling the Update function. This only applies when in windowed mode"
+                    );
+
+                    ImGui::Checkbox(
+                        "Pause updates when focus is lost",
+                        &gi.pauseUpdateWhenFocusLost
+                    );
+                    ImGui::SetItemTooltip(
+                        "When enabled CE stops emitting the 'Update' event, and stops calling the update function. This only applies to fullscreen and borderless window"
+                    );
                 }
             }
         }

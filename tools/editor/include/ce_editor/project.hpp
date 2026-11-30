@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "ce_common/ce_project_manifest.hpp"
+#include "ce_common/result.hpp"
 
 #include "ce_editor/undoredo_system.hpp"
 
@@ -18,6 +19,7 @@ namespace CE::Editor {
             Project(Common::FS::VFS::VFS& vfs, std::string_view vfs_project_root);
 
             // Returns the VFS virtual path of the project root (e.g. "/project").
+            Status SaveManifest();
             std::string GetProjectVFSRoot() const;
             UndoRedoSystem& GetUndoRedoSys() const;
 
@@ -29,6 +31,7 @@ namespace CE::Editor {
 
             mutable UndoRedoSystem mUndoRedo;
             const std::string mProjectVFSRoot;
+            Common::FS::VFS::VFS& mVFS;
             GameInfo mGameInfo;
             ProjectManifest mProjectManifest;
     };

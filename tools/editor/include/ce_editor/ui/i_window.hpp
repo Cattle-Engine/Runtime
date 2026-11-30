@@ -9,7 +9,11 @@ namespace CE::Editor {
         // provides a standard API to draw windows
         class IWindow {
             public:
-                IWindow(EditorInstance& instance) : mEditorInstance(instance) {}
+                IWindow(
+                    EditorInstance& instance,
+                    bool show_in_main_toolbar = true,
+                    bool window_open = true
+                ) : mEditorInstance(instance), mShowInMainToolbar(show_in_main_toolbar), mWindowOpen(window_open) {}
                 virtual ~IWindow() = default;
 
                 virtual std::string GetWindowName() = 0;

@@ -2,13 +2,17 @@
 #include <SDL3/SDL_messagebox.h>
 #include <algorithm>
 #include <exception>
+#include <memory>
 #include <imgui.h>
 
 #include "ce_editor/constants.hpp"
 #include "ce_editor/editor.hpp"
 #include "ce_editor/state.hpp"
 #include "ce_editor/assets/editors/image_viewer.hpp"
+
+// UI windows
 #include "ce_editor/ui/proj_fs_browser_win.hpp"
+#include "ce_editor/ui/edit/project_manifest_editor.hpp"
 
 #include "ce_common/tracelog.hpp"
 
@@ -63,9 +67,9 @@ namespace CE::Editor {
         Renderer::GPUDeviceHandle& gpudevice,
         EngineArguements args
     ) : mMainToolBar(*this), mUILayout() {
-        mUIWindows.push_back(
-            std::make_unique<UI::ProjectFSBrowser>(*this)
-        );
+        mUIWindows.push_back(std::make_unique<UI::ProjectFSBrowser>(*this));
+        mUIWindows.push_back(std::make_unique<UI::ProjectManifestEditor>(*this));
+
         this->InitialiseBase(
             debugmode,
             gpudevice,
@@ -108,11 +112,12 @@ namespace CE::Editor {
 
     bool EditorInstance::OnImGui() {
         mUILayout.Draw();
-
+        
         for (const auto& win : mUIWindows) {
+            if (!win->IsWindowOpen()) continue;
+
             win->Draw();
         }
-
         auto& editors = mAssetEditorManger->GetOpenEditors();
 
         for (auto it = editors.begin(); it != editors.end();) {

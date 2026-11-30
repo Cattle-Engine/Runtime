@@ -5,7 +5,7 @@
 namespace CE::Editor::UI {
     class ProjectManifestEditor : public IWindow {
         public:
-                using IWindow::IWindow;
+                ProjectManifestEditor(EditorInstance& instance) : IWindow(instance, false, false) {}
                 
                 std::string GetWindowName() override;
                 void Draw() override;

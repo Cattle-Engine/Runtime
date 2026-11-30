@@ -190,7 +190,7 @@ namespace CE::Editor {
     }
     
     Project::Project(Common::FS::VFS::VFS& vfs, std::string_view vfs_project_root)
-        : mProjectVFSRoot(vfs_project_root) {
+        : mProjectVFSRoot(vfs_project_root), mVFS(vfs) {
 
         // Build the VFS path to the manifest: "<root>/ce_project.yaml"
         std::string manifest_vfs_path = mProjectVFSRoot;
@@ -248,6 +248,133 @@ namespace CE::Editor {
 
     std::string Project::GetProjectVFSRoot() const {
         return mProjectVFSRoot;
+    }
+
+    Status Project::SaveManifest() {
+        try {
+            YAML::Emitter out;
+            out << YAML::BeginMap;
+
+            // Project manifest
+            out << YAML::Key << "manifest_version" << YAML::Value << mProjectManifest.manifest_version;
+            out << YAML::Key << "toolchain" << YAML::Value << mProjectManifest.toolchain;
+            out << YAML::Key << "build_output" << YAML::Value << mProjectManifest.build_output.string();
+            out << YAML::Key << "game_data_file" << YAML::Value << mProjectManifest.game_data_file;
+            out << YAML::Key << "script_dir" << YAML::Value << mProjectManifest.script_dir.string();
+            out << YAML::Key << "script_startup_file" << YAML::Value << mProjectManifest.script_startup_file;
+
+            out << YAML::Key << "assets" << YAML::Value << YAML::BeginSeq;
+            for (const auto& asset : mProjectManifest.assets) {
+                out << asset.string();
+            }
+            out << YAML::EndSeq;
+
+            out << YAML::Key << "exclude" << YAML::Value << YAML::BeginSeq;
+            for (const auto& exclude : mProjectManifest.exclude) {
+                out << exclude;
+            }
+            out << YAML::EndSeq;
+
+            // Shader configuration
+            out << YAML::Key << "shaders" << YAML::Value << YAML::BeginMap;
+            out << YAML::Key << "source_dir" << YAML::Value << mProjectManifest.shaders.source_dir.string();
+            out << YAML::Key << "compiler" << YAML::Value << mProjectManifest.shaders.compiler;
+            out << YAML::Key << "compiler_version" << YAML::Value << mProjectManifest.shaders.compiler_version;
+            out << YAML::Key << "target_env" << YAML::Value << mProjectManifest.shaders.target_env;
+
+            out << YAML::Key << "include" << YAML::Value << YAML::BeginSeq;
+            for (const auto& dir : mProjectManifest.shaders.include_dirs) {
+                out << dir.string();
+            }
+            out << YAML::EndSeq;
+            out << YAML::EndMap;
+
+            // Game info
+            out << YAML::Key << "gameinfo" << YAML::Value << YAML::BeginMap;
+
+            out << YAML::Key << "game_name" << YAML::Value << mGameInfo.game_name;
+            out << YAML::Key << "game_version" << YAML::Value << mGameInfo.game_version;
+            out << YAML::Key << "package_id" << YAML::Value << mGameInfo.game_package_id;
+            out << YAML::Key << "startup_file" << YAML::Value << mGameInfo.startupFileName;
+
+            out << YAML::Key << "window_width" << YAML::Value << mGameInfo.windowWidth;
+            out << YAML::Key << "window_height" << YAML::Value << mGameInfo.windowHeight;
+            out << YAML::Key << "window_title" << YAML::Value << mGameInfo.windowTitle;
+            out << YAML::Key << "max_fps" << YAML::Value << mGameInfo.maxFPS;
+            out << YAML::Key << "renderer" << YAML::Value << mGameInfo.rendererName;
+            out << YAML::Key << "vsync" << YAML::Value << mGameInfo.enableVSync;
+            out << YAML::Key << "window_mode" << YAML::Value << WindowModeName(mGameInfo.windowMode);
+            out << YAML::Key << "resizable" << YAML::Value << mGameInfo.resizableWindow;
+
+            out << YAML::Key << "window_icon" << YAML::Value << mGameInfo.windowIcon;
+            out << YAML::Key << "no_render_on_focus_lost" << YAML::Value
+                << mGameInfo.pauseRenderingWhenFocusLostInWindowedMode;
+            out << YAML::Key << "no_update_on_focus_lost" << YAML::Value
+                << mGameInfo.pauseUpdateWhenFocusLost;
+
+            out << YAML::Key << "min_window_width" << YAML::Value << mGameInfo.minWindowWidth;
+            out << YAML::Key << "min_window_height" << YAML::Value << mGameInfo.minWindowHeight;
+            out << YAML::Key << "max_window_width" << YAML::Value << mGameInfo.maxWindowWidth;
+            out << YAML::Key << "max_window_height" << YAML::Value << mGameInfo.maxWindowHeight;
+
+            out << YAML::EndMap; // gameinfo
+
+            out << YAML::EndMap;
+
+            if (!out.good()) {
+                return Error {
+                    .message = "Failed to serialize project manifest",
+                    .context = out.GetLastError(),
+                };
+            }
+
+            std::string manifest_path = mProjectVFSRoot;
+            if (!manifest_path.empty() && manifest_path.back() != '/') {
+                manifest_path += '/';
+            }
+            manifest_path += kProjectManifestName;
+            auto file = mVFS.OpenFile(
+                manifest_path,
+                Common::FS::VFS::OpenFlags::Write |
+                Common::FS::VFS::OpenFlags::Create |
+                Common::FS::VFS::OpenFlags::Truncate
+            );
+
+            if (!file || !file->IsOpen()) {
+                return Error {
+                    .message = "Failed to open project manifest for writing",
+                    .context = manifest_path,
+                };
+            }
+
+            const std::string yaml = out.c_str();
+
+            if (!file->Write(yaml.data(), yaml.size())) {
+                return Error {
+                    .message = "Failed to write project manifest",
+                    .context = manifest_path,
+                };
+            }
+
+            if (!file->Flush()) {
+                return Error {
+                    .message = "Failed to flush project manifest",
+                    .context = manifest_path,
+                };
+            }
+
+            return {};
+        } catch (const YAML::Exception& e) {
+            return Error {
+                .message = "Failed to serialize project manifest",
+                .context = e.what(),
+            };
+        } catch (const std::exception& e) {
+            return Error {
+                .message = "Failed to save project manifest",
+                .context = e.what(),
+            };
+        }
     }
 
     UndoRedoSystem& Project::GetUndoRedoSys() const { return mUndoRedo; }

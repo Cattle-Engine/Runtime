@@ -79,13 +79,22 @@ namespace CE::Editor::UI {
             }
 
             if (ImGui::BeginMenu("Edit")) {
-
+                for (auto& window : mInstance.GetUIWindows()) {
+                    if (window->GetWindowName() == "Project Manifest") {
+                        bool open = window->IsWindowOpen();
+                        if (ImGui::MenuItem("Project Manifest", nullptr, &open)) {
+                            window->SetWindowOpen(open);
+                        }
+                        break;
+                    }
+                }
 
                 ImGui::EndMenu();
             }
 
             if (ImGui::BeginMenu("View")) {
                 for (auto& window : mInstance.GetUIWindows()) {
+                    if (!window->ShowInMainToolbar()) continue;
                     bool open = window->IsWindowOpen();
                     if (ImGui::MenuItem(window->GetWindowName().c_str(), nullptr, &open)) {
                         window->SetWindowOpen(open);
