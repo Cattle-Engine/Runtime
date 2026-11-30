@@ -12,7 +12,9 @@
 namespace CE::Editor::Assets {
     class TDFEditor final : public IAssetEditor {
     public:
-        using IAssetEditor::IAssetEditor;
+    explicit TDFEditor(EditorInstance& instance)
+        : IAssetEditor(instance),
+        mEditorInstance(instance) {}
 
         std::string GetWindowName() override;
 
