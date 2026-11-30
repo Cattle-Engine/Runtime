@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <SDL3/SDL_messagebox.h>
 
 #include <imgui.h>
 
@@ -10,8 +11,8 @@
 
 namespace CE::Editor::Assets {
     std::string ImageViewer::GetWindowName() {
-        if (mImagePath.empty()) return "ImageViewer - No image loaded";
-        return "ImageViewer - " + mImagePath;
+        if (mImagePath.empty()) return "Image Viewer - No image loaded";
+        return "Image Viewer - " + mImagePath;
     }
 
     ImageViewer::~ImageViewer() {
@@ -22,6 +23,8 @@ namespace CE::Editor::Assets {
         auto handle = mEditorInstance.GetTextureManager().Load(std::string(vfs_path));
 
         if (!handle) {
+            ShowEditorErrorBox("Failed to open image or create texture on file: " + std::string(vfs_path));
+            mWindowOpen = false;
             CE_LOG(CECommon::LogLevel::Error, "[ImageViewer] Failed to open image or create texture on file: {}", vfs_path);
             return;
         }

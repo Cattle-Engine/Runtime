@@ -15,6 +15,7 @@
 #include "ce_runtime/rendering/renderer.hpp"
 #include "ce_runtime/rendering/resources/texture_manager.hpp"
 #include "ce_runtime/settings.hpp"
+#include "ce_runtime/common/misc/error_box.hpp"
 
 #include "ce_editor/state.hpp"
 #include "ce_editor/ui/layout.hpp"
@@ -26,6 +27,10 @@
 
 namespace CE::Editor {
     namespace fs = std::filesystem;
+
+    inline bool ShowEditorErrorBox(std::string message) {
+        return Misc::ShowErrorMessageBox("CE Editor", message);
+    }
 
     class EditorInstance : public ::CE::BaseInstance {
         public:

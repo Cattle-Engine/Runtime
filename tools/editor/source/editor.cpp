@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <memory>
+#include "ce_editor/assets/editors/tdf_editor.hpp"
 #include <imgui.h>
 
 #include "ce_editor/constants.hpp"
@@ -84,6 +85,7 @@ namespace CE::Editor {
         mAssetEditorManger->AddMagicDatabase("/mime/tdf.mgc");
         
         mAssetEditorManger->Register<Assets::ImageViewer>("image/*");
+        mAssetEditorManger->Register<Assets::TDFEditor>("application/vnd.ce.tdf");
 
         State state(*mVFS, *this);
 
