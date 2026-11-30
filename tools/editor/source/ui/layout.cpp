@@ -57,20 +57,42 @@ namespace CE::Editor::UI {
             ImGui::GetMainViewport()->WorkSize
         );
 
-        ImGuiID left;
-        ImGuiID center = mDockspaceID;
+        mCenterNode = mDockspaceID;
 
         ImGui::DockBuilderSplitNode(
-            center,
+            mCenterNode,
             ImGuiDir_Left,
             0.22f,
-            &left,
-            &center
+            &mLeftNode,
+            &mCenterNode
         );
 
-        ImGui::DockBuilderDockWindow("Project Browser", left);
+        ImGui::DockBuilderDockWindow("Project Browser", mLeftNode);
 
         ImGui::DockBuilderFinish(mDockspaceID);
+
+        mInitialized = true;
+    }
+
+    ImGuiID UILayout::GetDockNode(DockPosition position) const {
+        switch (position) {
+            case DockPosition::Center: return mCenterNode;
+            case DockPosition::Left:   return mLeftNode;
+            case DockPosition::Right:  return mRightNode;
+            case DockPosition::Top:    return mTopNode;
+            case DockPosition::Bottom: return mBottomNode;
+        }
+
+        return mCenterNode;
+    }
+
+    void UILayout::DockWindow(const char* name, DockPosition position) {
+        const ImGuiID node = GetDockNode(position);
+
+        if (node == 0)
+            return;
+
+        ImGui::SetNextWindowDockID(node, ImGuiCond_FirstUseEver);
     }
 
     void UILayout::Reset() {

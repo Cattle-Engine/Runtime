@@ -39,6 +39,11 @@ namespace CE::Editor::Assets {
     }
 
     void ImageViewer::Draw() {
+        mEditorInstance.GetUILayout().DockWindow(
+            GetWindowName().c_str(),
+            UI::DockPosition::Center
+        );
+
         if (mShouldResizeToImage && mTexture) {
             constexpr float toolbar_height = 45.0f;
             constexpr float window_padding = 16.0f;

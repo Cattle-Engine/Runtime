@@ -51,6 +51,7 @@ namespace CE::Editor {
             Renderer::Resources::TextureManager& GetTextureManager() { return *mTextureManager; }
             Assets::AssetEditorManager& GetAssetEditorManager() { return *mAssetEditorManger; }
             Renderer::IRenderer& GetRenderer() { return *mRenderer; }
+            UI::UILayout& GetUILayout() { return mUILayout; }
 
             // Returns the VFS. Useful for windows/systems that need to do VFS operations.
             Common::FS::VFS::VFS& GetVFS() { return *mVFS; }
