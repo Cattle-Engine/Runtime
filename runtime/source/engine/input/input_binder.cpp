@@ -279,6 +279,37 @@ namespace CE::Input::Bindings {
         return true;
     }
 
+    bool BindingManager::IsAllBindingsTriggered(const std::string& binding_name) {
+        auto it = mBindings.find(binding_name);
+
+        if (it == mBindings.end() || it->second.empty())
+            return false;
+
+        bool any_just_pressed = false;
+
+        for (const auto& binding : it->second) {
+            const auto [down, pressed] = std::visit(
+                [this](auto&& key) -> std::pair<bool, bool> {
+                    using T = std::decay_t<decltype(key)>;
+
+                    if constexpr (std::is_same_v<T, KeyboardKeys>)
+                        return {mKeyboardManager.IsKeyDown(key), mKeyboardManager.IsKeyPressed(key)};
+                    else if constexpr (std::is_same_v<T, MouseButtons>)
+                        return {mMouseManager.IsButtonDown(key), mMouseManager.IsButtonPressed(key)};
+
+                    return {false, false};
+                },
+                binding);
+
+            if (!down)
+                return false;
+
+            any_just_pressed |= pressed;
+        }
+
+        return any_just_pressed;
+    }
+
     BindingManager::BindingManager(Common::FS::VFS::VFS& vfs, Keyboard& keyboard_mgr, Mouse& mouse_mgr)
         : mVFS(vfs), mKeyboardManager(keyboard_mgr), mMouseManager(mouse_mgr) {}
 } // namespace CE::Input::Bindings

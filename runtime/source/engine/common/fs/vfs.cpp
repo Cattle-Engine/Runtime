@@ -453,11 +453,13 @@ namespace CE::Common::FS::VFS {
     }
 
     bool VFS::IsReadOnly(std::string_view path) {
-        const ResolvedPath resolved = ResolvePath(path);
+        auto resolved = ResolvePathForDirectory(path);
 
-        if (!resolved.provider) {
+        if (!resolved.provider)
+            resolved = ResolvePath(path);
+
+        if (!resolved.provider)
             return true;
-        }
 
         return resolved.provider->IsReadOnly();
     }
@@ -491,4 +493,16 @@ namespace CE::Common::FS::VFS {
 
         return file->Write(contents.data(), contents.size());
     }
+
+    IFileProvider* VFS::GetProvider(std::string_view path) {
+        auto resolved = ResolvePathForDirectory(path);
+
+        if (resolved.provider)
+            return resolved.provider;
+
+        resolved = ResolvePath(path);
+        return resolved.provider;
+    }
+
+    
 }

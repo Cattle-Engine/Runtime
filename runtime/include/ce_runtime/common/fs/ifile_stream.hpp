@@ -102,7 +102,11 @@ namespace CE::Common::FS::VFS {
         }
 
         int sync() override {
-            return FlushOutput() ? 0 : -1;
+            if (!FlushOutput()) {
+                return -1;
+            }
+
+            return file_.Flush() ? 0 : -1;
         }
 
         pos_type seekoff(

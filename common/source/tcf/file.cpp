@@ -161,7 +161,7 @@ namespace CECommon::TCF {
 
         std::vector<uint8_t> compressed(static_cast<size_t>(chunk.compressed_size));
 
-        std::fstream& archive_stream = mTCFArchive.mFile;
+        std::istream& archive_stream = mTCFArchive.mFile;
 
         archive_stream.clear();
         archive_stream.seekg(static_cast<std::streamoff>(data_start), std::ios::beg);

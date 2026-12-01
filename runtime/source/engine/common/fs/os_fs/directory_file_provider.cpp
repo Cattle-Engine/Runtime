@@ -101,7 +101,14 @@ namespace CE::Common::FS::OSFS {
 
     DirectoryFile::DirectoryFile(const std::filesystem::path& path, VFS::OpenFlags flags) {
         mPath = path;
-        mFile.open(path, ToOpenMode(flags));
+
+        std::error_code ec;
+        if ((static_cast<unsigned>(flags) & static_cast<unsigned>(VFS::OpenFlags::Create)) != 0 &&
+            !std::filesystem::exists(path, ec)) {
+            std::ofstream touch(path, std::ios::binary | std::ios::out);
+        }
+
+        mFile.open(path, ToOpenMode(flags) | std::ios::binary);
     }
 
     std::unique_ptr<VFS::IFile> DirectoryFileProvider::OpenFile(std::string_view relative_path, VFS::OpenFlags flags) {

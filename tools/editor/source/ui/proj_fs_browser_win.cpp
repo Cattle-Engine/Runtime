@@ -2,15 +2,55 @@
 #include "ce_common/tracelog.hpp"
 #include "ce_editor/editor.hpp"
 #include "ce_editor/ui/proj_fs_browser_win.hpp"
+#include "ce_runtime/common/fs/os_fs/directory_file_provider.hpp"
+
+#include <SDL3/SDL.h>
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
 #include <string>
 #include <vector>
 
 namespace CE::Editor::UI {
+    static std::string PathToFileURL(const std::filesystem::path& path) {
+        namespace fs = std::filesystem;
+
+        const std::string generic_path = fs::absolute(path).lexically_normal().generic_string();
+
+        constexpr char hex[] = "0123456789ABCDEF";
+
+        std::string encoded;
+        encoded.reserve(generic_path.size());
+
+        for (unsigned char c : generic_path) {
+            if (std::isalnum(c) ||
+                c == '-' || c == '_' || c == '.' ||
+                c == '~' || c == '/' || c == ':') {
+                encoded += static_cast<char>(c);
+            }
+            else {
+                encoded += '%';
+                encoded += hex[c >> 4];
+                encoded += hex[c & 0x0F];
+            }
+        }
+
+#ifdef _WIN32
+        return "file:///" + encoded;
+#else
+        return "file://" + encoded;
+#endif
+    }
+
+    static bool OpenInFileExplorer(const std::filesystem::path& path) {
+        const std::string url = PathToFileURL(path);
+        return SDL_OpenURL(url.c_str());
+    }
+
     void ProjectFSBrowser::SetRoot(std::string_view vfs_root) {
         mRoot = FSNode{};
         mRoot.vfs_path = std::string(vfs_root);
@@ -81,13 +121,54 @@ namespace CE::Editor::UI {
                     mPendingOperation = PendingOperation::Refresh;
                 }
 
+                if (ImGui::MenuItem("Open folder in explorer")) {
+                    auto* mount = mEditorInstance.GetVFS().GetProvider(node.vfs_path);
+
+                    auto* real_mount = dynamic_cast<
+                        CE::Common::FS::OSFS::DirectoryFileProvider*
+                    >(mount);
+
+                    if (!real_mount) {
+                        CE_LOG(
+                            CECommon::LogLevel::Error,
+                            "[ProjectFSBrowser] Directory is not backed by DirectoryFileProvider: {}",
+                            node.vfs_path
+                        );
+                    }
+                    else {
+                        namespace fs = std::filesystem;
+
+                        const fs::path relative_path =
+                            fs::path(node.vfs_path).lexically_relative(
+                                fs::path(mEditorInstance.GetProject()->GetProjectVFSRoot())
+                            );
+
+                        const fs::path physical_path =
+                            fs::path(real_mount->GetBasePath()) / relative_path;
+
+                        if (!OpenInFileExplorer(physical_path)) {
+                            CE_LOG(
+                                CECommon::LogLevel::Error,
+                                "[ProjectFSBrowser] Failed to open directory in file explorer: {}",
+                                physical_path.string()
+                            );
+                        }
+                    }
+                }
+
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip(
+                        "Opens the selected directory in the systems file explorer"
+                    );
+                }
+
+                ImGui::Separator();
+
                 if (ImGui::MenuItem("Create Directory")) {
                     mCreateDirectoryParent = node.vfs_path;
                     mNewDirectoryName.clear();
                     mCreateDirectoryPopup = true;
                 }
-
-                ImGui::Separator();
 
                 if (ImGui::MenuItem("Create File")) {
                     mCreateFileParent = node.vfs_path;
@@ -96,6 +177,15 @@ namespace CE::Editor::UI {
                 }
 
                 ImGui::Separator();
+
+                if (ImGui::MenuItem("Rename")) {
+                    mRenamePath = node.vfs_path;
+                    mRenameOldName = node.name;
+                    mRenameNewName = node.name;
+                    mRenameIsDirectory = true;
+                    mRenameError.clear();
+                    mRenamePopup = true;
+                }
 
                 if (ImGui::MenuItem("Delete")) {
                     mPendingOperation = PendingOperation::Delete;
@@ -145,8 +235,39 @@ namespace CE::Editor::UI {
                     }
                 }
 
+                if (ImGui::MenuItem("Rename")) {
+                    mRenamePath = node.vfs_path;
+                    mRenameOldName = node.name;
+                    mRenameNewName = node.name;
+                    mRenameIsDirectory = false;
+                    mRenamePopup = true;
+                    mRenameError.clear();
+                }
+
+                ImGui::Separator();
+
                 if (ImGui::MenuItem("Copy Path")) {
-                    ImGui::SetClipboardText(node.vfs_path.c_str());
+                    auto* mount = mEditorInstance.GetVFS().GetProvider(node.vfs_path);
+
+                    namespace fs = std::filesystem;
+                    fs::path path = node.vfs_path;
+                    fs::path base = mEditorInstance.GetProject()->GetProjectVFSRoot();
+                    fs::path result = path.lexically_relative(base);
+
+                    auto* real_mount = dynamic_cast<
+                        CE::Common::FS::OSFS::DirectoryFileProvider*
+                    >(mount);
+
+                    if (!real_mount) {
+                        CE_LOG(
+                            CECommon::LogLevel::Error,
+                            "[ProjectFSBrowser] Project root was not OSFS::DirectoryFileProvider"
+                        );
+                    }
+                    else {
+                        fs::path out = result / real_mount->GetBasePath();
+                        ImGui::SetClipboardText(out.string().c_str());
+                    }
                 }
 
                 ImGui::Separator();
@@ -223,8 +344,6 @@ namespace CE::Editor::UI {
                     mNewDirectoryName.clear();
                     mCreateDirectoryPopup = true;
                 }
-
-                ImGui::Separator();
 
                 if (ImGui::MenuItem("Create File")) {
                     mCreateFileParent = mRoot.vfs_path;
@@ -334,7 +453,8 @@ namespace CE::Editor::UI {
                 for (const auto& creator : creators)
                     creator_names.push_back(creator->GetName().data());
 
-                ImGui::InputText("File Name", &mNewFileName);
+                if (ImGui::InputText("File Name", &mNewFileName))
+                    mCreateFileError.clear();
 
                 if (ImGui::Combo(
                     "Asset Type",
@@ -342,7 +462,7 @@ namespace CE::Editor::UI {
                     creator_names.data(),
                     static_cast<int>(creator_names.size())
                 )) {
-                    // Selection changed.
+                    mCreateFileError.clear();
                 }
 
                 const auto& selected = creators[selected_creator];
@@ -354,7 +474,12 @@ namespace CE::Editor::UI {
                 );
 
                 if (ImGui::Button("Create", ImVec2(120, 0))) {
-                    if (!mNewFileName.empty()) {
+                    mCreateFileError.clear();
+
+                    if (mNewFileName.empty()) {
+                        mCreateFileError = "File name cannot be empty.";
+                    }
+                    else {
                         std::string path = mCreateFileParent;
 
                         if (!path.empty() && path.back() != '/')
@@ -381,11 +506,13 @@ namespace CE::Editor::UI {
                         );
 
                         if (!result) {
+                            mCreateFileError = result.GetError().message;
+
                             CE_LOG(
                                 CECommon::LogLevel::Error,
                                 "[ProjectFSBrowser] Failed to create asset '{}': {}",
                                 path,
-                                result.GetError().message
+                                mCreateFileError
                             );
                         }
                         else {
@@ -394,12 +521,140 @@ namespace CE::Editor::UI {
                         }
                     }
                 }
+
+                ImGui::SameLine();
+
+                if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+                    mCreateFileError.clear();
+                    ImGui::CloseCurrentPopup();
+                }
+
+                // Display creation errors.
+                if (!mCreateFileError.empty()) {
+                    ImGui::Spacing();
+                    ImGui::Separator();
+
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Text,
+                        ImVec4(1.0f, 0.3f, 0.3f, 1.0f)
+                    );
+
+                    ImGui::TextWrapped("%s", mCreateFileError.c_str());
+
+                    ImGui::PopStyleColor();
+                }
+            }
+
+            ImGui::EndPopup();
+        }
+
+        // Rename popup.
+        if (mRenamePopup) {
+            ImGui::OpenPopup("Rename");
+            mRenamePopup = false;
+        }
+
+        if (ImGui::BeginPopupModal(
+            "Rename",
+            nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize
+        )) {
+            ImGui::Text(
+                "Renaming %s",
+                mRenameIsDirectory ? "directory" : "file"
+            );
+
+            if (ImGui::InputText("New Name", &mRenameNewName))
+                mRenameError.clear();
+
+            if (ImGui::Button("Rename", ImVec2(120, 0))) {
+                mRenameError.clear();
+
+                if (mRenameNewName.empty()) {
+                    mRenameError = "Name cannot be empty.";
+                }
+                else if (mRenameNewName == "." || mRenameNewName == ".." ||
+                    mRenameNewName.find('/') != std::string::npos ||
+                    mRenameNewName.find('\\') != std::string::npos) {
+                    mRenameError = "Invalid name.";
+                }
+                else if (mRenameNewName == mRenameOldName) {
+                    ImGui::CloseCurrentPopup();
+                }
+                else {
+                    std::string new_name = mRenameNewName;
+
+                    // Preserve the original file extension.
+                    if (!mRenameIsDirectory) {
+                        const size_t extension_pos = mRenameOldName.find_last_of('.');
+
+                        if (extension_pos != std::string::npos && extension_pos > 0) {
+                            const std::string extension =
+                                mRenameOldName.substr(extension_pos);
+
+                            if (new_name.size() < extension.size() ||
+                                new_name.compare(
+                                    new_name.size() - extension.size(),
+                                    extension.size(),
+                                    extension
+                                ) != 0) {
+                                new_name += extension;
+                            }
+                        }
+                    }
+
+                    const size_t parent_pos = mRenamePath.find_last_of('/');
+
+                    std::string new_path;
+
+                    if (parent_pos != std::string::npos)
+                        new_path = mRenamePath.substr(0, parent_pos + 1);
+
+                    new_path += new_name;
+
+                    auto& vfs = mEditorInstance.GetVFS();
+                    const bool success = mRenameIsDirectory
+                        ? vfs.MoveDir(mRenamePath, new_path)
+                        : vfs.MoveFile(mRenamePath, new_path);
+
+                    if (!success) {
+                        mRenameError = "Failed to rename " +
+                            std::string(mRenameIsDirectory ? "directory: " : "file: ") +
+                            mRenameOldName;
+
+                        CE_LOG(
+                            CECommon::LogLevel::Error,
+                            "[ProjectFSBrowser] Failed to rename '{}'",
+                            mRenamePath
+                        );
+                    }
+                    else {
+                        Refresh();
+                        ImGui::CloseCurrentPopup();
+                    }
+                }
             }
 
             ImGui::SameLine();
 
-            if (ImGui::Button("Cancel", ImVec2(120, 0)))
+            if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+                mRenameError.clear();
                 ImGui::CloseCurrentPopup();
+            }
+
+            if (!mRenameError.empty()) {
+                ImGui::Spacing();
+                ImGui::Separator();
+
+                ImGui::PushStyleColor(
+                    ImGuiCol_Text,
+                    ImVec4(1.0f, 0.3f, 0.3f, 1.0f)
+                );
+
+                ImGui::TextWrapped("%s", mRenameError.c_str());
+
+                ImGui::PopStyleColor();
+            }
 
             ImGui::EndPopup();
         }

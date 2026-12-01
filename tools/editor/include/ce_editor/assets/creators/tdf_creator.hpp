@@ -5,21 +5,21 @@
 
 namespace CE::Editor::Assets {
     class TDFCreator final : public IAssetCreator {
-    public:
-        explicit TDFCreator(EditorInstance& instance)
-            : mInstance(instance) {}
+        public:
+            explicit TDFCreator(EditorInstance& instance)
+                : mInstance(instance) {}
 
-        std::string_view GetName() const override {
-            return "TDF Document";
-        }
+            std::string_view GetName() const override {
+                return "TDF Document";
+            }
 
-        std::string_view GetExtension() const override {
-            return ".tdf";
-        }
+            std::string_view GetExtension() const override {
+                return ".tdf";
+            }
 
-        Status Create(std::string_view vfs_path) override;
+            Status Create(std::string_view vfs_path) override;
 
-    private:
-        EditorInstance& mInstance;
+        private:
+            EditorInstance& mInstance;
     };
 }

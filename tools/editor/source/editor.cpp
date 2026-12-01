@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <memory>
+#include "ce_editor/assets/editors/tcf_editor.hpp"
 #include "ce_editor/assets/editors/tdf_editor.hpp"
 #include <imgui.h>
 
@@ -10,8 +11,11 @@
 #include "ce_editor/editor.hpp"
 #include "ce_editor/state.hpp"
 #include "ce_editor/input/keybinds.hpp"
+
 #include "ce_editor/assets/editors/image_viewer.hpp"
+
 #include "ce_editor/assets/creators/tdf_creator.hpp"
+#include "ce_editor/assets/creators/tcf_creator.hpp"
 // UI windows
 #include "ce_editor/ui/proj_fs_browser_win.hpp"
 #include "ce_editor/ui/edit/project_manifest_editor.hpp"
@@ -87,8 +91,10 @@ namespace CE::Editor {
         
         mAssetEditorManger->Register<Assets::ImageViewer>("image/*");
         mAssetEditorManger->Register<Assets::TDFEditor>("application/vnd.ce.tdf");
+        mAssetEditorManger->Register<Assets::TCFEditor>("application/vnd.ce.tcf");
 
         mAssetCreator.Register(std::make_unique<Assets::TDFCreator>(*this));
+        mAssetCreator.Register(std::make_unique<Assets::TCFCreator>(*this));
 
         State state(*mVFS, *this);
 
@@ -147,7 +153,7 @@ namespace CE::Editor {
 
     bool EditorInstance::OnLogic() {
         for (auto binding : Keybinds::kKeyBindActions) {
-            if (mInputBindingManager->IsAllBindingsPressed(binding.name.data())) {
+            if (mInputBindingManager->IsAllBindingsTriggered(binding.name.data())) {
                 binding.action(*this);
             }
         }

@@ -19,6 +19,7 @@ namespace CE::Input::Bindings {
         // TODO: Add this to the angelscript bindings
         // returns true if all the keys/buttons in a binding is pressed
         bool IsAllBindingsPressed(const std::string& binding_name);
+        bool IsAllBindingsTriggered(const std::string& binding_name);
 
         bool IsBindingPressed(const std::string& binding_name);
         bool IsBindingDown(const std::string& binding_name);

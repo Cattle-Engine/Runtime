@@ -45,7 +45,8 @@ namespace CECommon::TCF {
         // May throw std::runtime if:
         // 1. the file does not exist
         // 2. it fails to parse the tcf archive
-        TCFArchive(const std::filesystem::path& path);
+        explicit TCFArchive(const std::filesystem::path& path);
+        explicit TCFArchive(std::istream& stream);
 
         TCFFile OpenFile(const std::string& path);
         void CloseFile(TCFFile& file);
@@ -174,7 +175,8 @@ namespace CECommon::TCF {
             uint32_t crc;
         };
 
-        std::fstream mFile;
+        std::unique_ptr<std::ifstream> mOwnedFile;
+        std::istream& mFile;
         HeaderInfo mHeaderInfo;
         std::vector<DirectoryInfo> mDirectories;
         std::vector<FileInfo> mFiles;
@@ -197,6 +199,7 @@ namespace CECommon::TCF {
         bool ReadFileInfo(BinaryReader& reader);
         bool FindFile(const std::string& path, FileId& file_id) const;
         bool ResolvePath(const std::string& path, DirectoryContentType type, uint64_t& id) const;
+        void Parse(std::istream& stream);
     };
 
     enum class SeekMode {
@@ -253,6 +256,7 @@ namespace CECommon::TCF {
     class TCFWriter {
         public:
             explicit TCFWriter(const std::string& path);
+            explicit TCFWriter(std::ostream& stream);
             ~TCFWriter();
 
             TCFWriter(const TCFWriter&) = delete;
@@ -311,7 +315,8 @@ namespace CECommon::TCF {
             bool WriteDirectoryTable(uint64_t directory_table_offset);
             bool WriteHeader(uint64_t file_info_offset, uint64_t directory_table_offset);
 
-            std::ofstream mFile;
+            std::unique_ptr<std::ofstream> mOwnedFile;
+            std::ostream& mFile;
             std::vector<FileEntry> mFiles;
             std::vector<DirectoryEntry> mDirectories;
             std::vector<uint8_t> mScratch;

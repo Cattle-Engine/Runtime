@@ -70,6 +70,7 @@ namespace CE::Editor::Assets {
             void Close(std::string_view vfs_path);
             void CloseAll();
             void SaveAllOpenEditors();
+            void SaveCurrentFocusedEditor();
             
             IAssetEditor* Get(std::string_view vfs_path) const;
             bool IsOpen(std::string_view vfs_path) const;

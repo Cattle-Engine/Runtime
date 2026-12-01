@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <utility>
+#include "ce_common/tracelog.hpp"
+#include <imgui_internal.h>
 
 namespace CE::Editor::Assets {
      AssetEditorManager::AssetEditorManager(
@@ -289,6 +292,23 @@ namespace CE::Editor::Assets {
         
         mOpenEditors.clear();
     }
+
+    void AssetEditorManager::SaveCurrentFocusedEditor() {
+        ImGuiWindow* focused_window = ImGui::GetCurrentContext()->NavWindow;
+
+        if (focused_window == nullptr) {
+            CE_LOG(CECommon::LogLevel::Warn, "[AssetEditorManager] No window is focused!");
+            return;
+        }
+
+        for (const auto& win : mOpenEditors) {
+            if (focused_window->Name == win.second->GetWindowName()) {
+                win.second->Save();
+                return;
+            }
+        }
+        CE_LOG(CECommon::LogLevel::Debug, "[AssetEditorManager] Focused window does not belong to asset editor manager!");
+    }   
 
     void AssetEditorManager::SaveAllOpenEditors() {
         for (auto& [path, editor] : mOpenEditors) {

@@ -156,20 +156,40 @@ namespace CECommon::TCF {
         }
     } // namespace
 
-    TCFArchive::TCFArchive(const std::filesystem::path& path) {
-        if (!std::filesystem::exists(path)) {
-            throw std::runtime_error("Archive path does not exist!");
-        }
-
-        mFile.open(path, std::ios::in | std::ios::binary);
-
-        if (!mFile.is_open()) {
+    TCFArchive::TCFArchive(const std::filesystem::path& path)
+        : mOwnedFile(std::make_unique<std::ifstream>(path, std::ios::binary)),
+        mFile(*mOwnedFile) {
+        if (!mFile) {
             throw std::runtime_error("Failed to open tcf archive");
         }
 
         mArchiveSize = std::filesystem::file_size(path);
+        Parse(mFile);
+    }
 
-        BinaryReader reader(mFile);
+    TCFArchive::TCFArchive(std::istream& stream)
+        : mFile(stream) {
+        stream.clear();
+        stream.seekg(0, std::ios::end);
+
+        const std::streampos end = stream.tellg();
+
+        if (end == std::streampos(-1)) {
+            throw std::runtime_error("Failed to determine archive stream size!");
+        }
+
+        mArchiveSize = static_cast<uint64_t>(end);
+
+        stream.seekg(0, std::ios::beg);
+
+        if (!stream) {
+            throw std::runtime_error("Failed to seek to archive beginning!");
+        }
+
+        Parse(mFile);
+    }
+    void TCFArchive::Parse(std::istream& stream) {
+        BinaryReader reader(stream);
 
         if (!ReadHeader(reader)) {
             throw std::runtime_error("Failed to read header!");
@@ -183,7 +203,7 @@ namespace CECommon::TCF {
             throw std::runtime_error("Failed to parse directory info");
         }
     }
-
+    
     bool TCFArchive::ReadHeader(BinaryReader& reader) {
         if (mArchiveSize < kHeaderSize) {
             CE_LOG(LogLevel::Error,

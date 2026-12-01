@@ -45,6 +45,8 @@ namespace CE::Common::FS::VFS {
             return mMountPoints.back().mount_id;
         }
 
+        IFileProvider* GetProvider(std::string_view path);
+
         std::string GetProviderNameOfMountPath(std::string v_path);
         void Unmount(MountPoint::MountID mount);
         bool FileExists(std::string_view path);

@@ -132,16 +132,17 @@ namespace CECommon::TCF {
         }
     } // namespace
 
-    TCFWriter::TCFWriter(const std::string& path) {
+    TCFWriter::TCFWriter(const std::string& path)
+        : mOwnedFile(std::make_unique<std::ofstream>(
+            path, std::ios::binary | std::ios::out | std::ios::trunc
+        )),
+        mFile(*mOwnedFile) {
         static_assert(TCFArchive::kHeaderSize == 0x80, "Writer assumes a 128 byte header");
-
-        mFile.open(path, std::ios::binary | std::ios::out | std::ios::trunc);
 
         if (!mFile) {
             throw std::runtime_error("[TCFWriter] Failed to open file for writing: " + path);
         }
 
-        // Placeholder header, patched in Finish(). File data starts right after it.
         const std::array<char, TCFArchive::kHeaderSize> placeholder{};
 
         mFile.write(placeholder.data(), static_cast<std::streamsize>(placeholder.size()));
@@ -150,12 +151,30 @@ namespace CECommon::TCF {
             throw std::runtime_error("[TCFWriter] Failed to write header: " + path);
         }
 
-        // Directory 0 is always the root: empty name, its own parent
+        mDirectories.emplace_back();
+    }
+
+    TCFWriter::TCFWriter(std::ostream& stream)
+        : mFile(stream) {
+        static_assert(TCFArchive::kHeaderSize == 0x80, "Writer assumes a 128 byte header");
+
+        if (!mFile) {
+            throw std::runtime_error("[TCFWriter] Invalid output stream");
+        }
+
+        const std::array<char, TCFArchive::kHeaderSize> placeholder{};
+
+        mFile.write(placeholder.data(), static_cast<std::streamsize>(placeholder.size()));
+
+        if (!mFile) {
+            throw std::runtime_error("[TCFWriter] Failed to write header");
+        }
+
         mDirectories.emplace_back();
     }
 
     TCFWriter::~TCFWriter() {
-        if (!mFinished && mFile.is_open()) {
+        if (!mFinished) {
             CE_LOG(LogLevel::Error, "[TCFWriter] Destroyed without calling Finish(), archive is incomplete");
         }
     }
@@ -685,10 +704,17 @@ namespace CECommon::TCF {
         }
 
         mFile.flush();
-        mFile.close();
 
-        if (mFile.fail()) {
+        if (!mFile) {
             return false;
+        }
+
+        if (mOwnedFile) {
+            mOwnedFile->close();
+
+            if (mOwnedFile->fail()) {
+                return false;
+            }
         }
 
         mFinished = true;

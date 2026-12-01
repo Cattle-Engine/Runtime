@@ -47,7 +47,16 @@ namespace CE::Editor::UI {
 
         bool mCreateFilePopup = false;
         std::string mCreateFileParent;
+        std::string mCreateFileError;
         std::string mNewFileName;
+
+        bool mRenamePopup = false;
+        bool mRenameIsDirectory = false;
+
+        std::string mRenamePath;
+        std::string mRenameOldName;
+        std::string mRenameNewName;
+        std::string mRenameError;
 
         void SetRoot(std::string_view vfs_root);
         void Refresh();

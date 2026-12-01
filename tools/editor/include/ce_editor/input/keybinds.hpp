@@ -55,7 +55,7 @@ namespace CE::Editor::Keybinds {
             "ce.save",
             kSaveBindings,
             [](CE::Editor::EditorInstance& editor) {
-                editor.GetAssetEditorManager().SaveAllOpenEditors();
+                editor.GetAssetEditorManager().SaveCurrentFocusedEditor();
             },
         },
     },};

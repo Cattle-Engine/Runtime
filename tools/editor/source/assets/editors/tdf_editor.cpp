@@ -378,18 +378,23 @@ namespace CE::Editor::Assets {
                 // Elements can't change type individually: TDF requires uniform arrays.
                 const NodeOptions elem_opt{true, false, false};
 
-                for (size_t i = 0; i < array.size();) {
+                std::vector<size_t> indices_to_remove;
+
+                for (size_t i = 0; i < array.size(); ++i) {
                     ImGui::PushID(static_cast<int>(i));
+
                     const std::string idx = "[" + std::to_string(i) + "]";
                     const bool rm = DrawNode(vs, idx.c_str(), array[i], elem_opt, changed);
+
                     ImGui::PopID();
 
-                    if (rm) {
-                        array.erase(array.begin() + static_cast<std::ptrdiff_t>(i));
-                        changed = true;
-                    } else {
-                        ++i;
-                    }
+                    if (rm)
+                        indices_to_remove.push_back(i);
+                }
+
+                for (auto it = indices_to_remove.rbegin(); it != indices_to_remove.rend(); ++it) {
+                    array.erase(array.begin() + static_cast<std::ptrdiff_t>(*it));
+                    changed = true;
                 }
 
                 ImGui::TableNextRow();
@@ -509,8 +514,8 @@ namespace CE::Editor::Assets {
         }
 
         const TDF before = *mRootNode;
+        TDF working = before;
         bool changed = false;
-
         mView.filter.Draw("Filter", 220.0f);
         ImGui::SameLine();
 
@@ -545,7 +550,7 @@ namespace CE::Editor::Assets {
             ImGui::TableHeadersRow();
 
             ImGui::PushID("root");
-            DrawNode(mView, "Root", *mRootNode, NodeOptions{false, true, true}, changed);
+            DrawNode(mView, "Root", working, NodeOptions{false, true, true}, changed);
             ImGui::PopID();
 
             ImGui::EndTable();
@@ -553,8 +558,13 @@ namespace CE::Editor::Assets {
 
         mView.expand = 0;
 
-        if (changed)
-            project->GetUndoRedoSys().ExecuteCommand<TDFEditCommand>(mRootNode, before, *mRootNode);
+        if (changed) {
+            project->GetUndoRedoSys().ExecuteCommand<TDFEditCommand>(
+                mRootNode,
+                before,
+                working
+            );
+        }
 
         // Compare every frame so undo/redo also updates the dirty state.
         mDirty = !mSavedRootNode || (*mRootNode != *mSavedRootNode);
