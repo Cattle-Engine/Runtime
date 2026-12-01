@@ -461,4 +461,34 @@ namespace CE::Common::FS::VFS {
 
         return resolved.provider->IsReadOnly();
     }
+
+    std::optional<std::string> VFS::ReadToString(std::string_view path) {
+        auto file = OpenFile(path, OpenFlags::Read);
+
+        if (!file) {
+            return std::nullopt;
+        }
+
+        const uint64_t file_size = file->Size();
+        std::string contents(file_size, '\0');
+
+        if (file_size > 0 && !file->Read(contents.data(), file_size)) {
+            return std::nullopt;
+        }
+
+        return contents;
+    }
+
+    bool VFS::WriteFromString(std::string_view path, std::string_view contents) {
+        auto file = OpenFile(
+            path,
+            OpenFlags::Write | OpenFlags::Create
+        );
+
+        if (!file) {
+            return false;
+        }
+
+        return file->Write(contents.data(), contents.size());
+    }
 }
