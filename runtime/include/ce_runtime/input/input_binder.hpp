@@ -16,6 +16,10 @@ namespace CE::Input::Bindings {
         BindingManager(Common::FS::VFS::VFS& vfs, Keyboard& keyboard_mgr, Mouse& mouse_mgr);
         ~BindingManager() = default;
 
+        // TODO: Add this to the angelscript bindings
+        // returns true if all the keys/buttons in a binding is pressed
+        bool IsAllBindingsPressed(const std::string& binding_name);
+
         bool IsBindingPressed(const std::string& binding_name);
         bool IsBindingDown(const std::string& binding_name);
         bool IsBindingReleased(const std::string& binding_name);
@@ -24,7 +28,9 @@ namespace CE::Input::Bindings {
         void RemoveBinding(const std::string& name, Binding binding);
         void RemoveEntireBinding(const std::string& name);
 
+        // requires a writable VFS path
         void FlushBindings(const std::string& path);
+        // Additive, does not remove old bindings
         void LoadBindings(const std::string& path);
         void ResetBindings();
 

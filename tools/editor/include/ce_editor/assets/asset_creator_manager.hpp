@@ -5,6 +5,8 @@
 #include <vector>
 #include <string_view>
 
+#include "ce_common/result.hpp"
+
 namespace CE::Editor::Assets {
     class IAssetCreator {
     public:
@@ -13,14 +15,14 @@ namespace CE::Editor::Assets {
         virtual std::string_view GetName() const = 0;
         virtual std::string_view GetExtension() const = 0;
 
-        virtual bool Create(std::string_view vfs_path) = 0;
+        virtual Status Create(std::string_view vfs_path) = 0;
     };
 
     class AssetCreatorManager {
     public:
         void Register(std::unique_ptr<IAssetCreator> creator);
 
-        bool Create(
+        Status Create(
             std::string_view creator_name,
             std::string_view vfs_path
         );

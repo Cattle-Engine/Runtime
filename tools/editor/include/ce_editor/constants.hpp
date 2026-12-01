@@ -9,6 +9,5 @@ namespace CE::Editor::Constants {
     constexpr int kDefaultWindowWidth = 1600;
     constexpr Common::WindowMode kWindowMode = Common::WindowMode::Windowed;
     constexpr int kMaxFPS = 60;
-
     constexpr bool kWindowResizable = true; // basically never to be changed lol
 }

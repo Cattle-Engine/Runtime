@@ -30,6 +30,7 @@ namespace CE::Editor::Assets {
         
         virtual void Open(std::string_view vfs_path) = 0;
         virtual void Close() = 0;
+        virtual void Save() {}
     };
     
     class AssetEditorManager {
@@ -68,6 +69,7 @@ namespace CE::Editor::Assets {
             
             void Close(std::string_view vfs_path);
             void CloseAll();
+            void SaveAllOpenEditors();
             
             IAssetEditor* Get(std::string_view vfs_path) const;
             bool IsOpen(std::string_view vfs_path) const;

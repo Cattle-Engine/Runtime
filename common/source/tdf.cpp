@@ -71,7 +71,7 @@ namespace CE {
                     return;
                 mOs.write(static_cast<const char*>(p), static_cast<std::streamsize>(n));
                 if (!mOs)
-                    Fail("stream write failed");
+                    Fail("stream write failed (raw)");
                 mCrc = CrcUpdate(mCrc, static_cast<const uint8_t*>(p), n);
             }
             void U8(uint8_t v) {
@@ -118,7 +118,7 @@ namespace CE {
                 mOs.write(reinterpret_cast<const char*>(b), 4);
                 mOs.flush();
                 if (!mOs)
-                    Fail("stream write failed");
+                    Fail("stream write failed (finish)");
             }
 
           private:

@@ -45,6 +45,10 @@ namespace CE::Editor::UI {
         std::string mPendingPath;
         bool mPendingIsDirectory = false;
 
+        bool mCreateFilePopup = false;
+        std::string mCreateFileParent;
+        std::string mNewFileName;
+
         void SetRoot(std::string_view vfs_root);
         void Refresh();
 

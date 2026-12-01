@@ -26,7 +26,7 @@ theme:
     popup_rounding: 6
     popup_border_size: 1
 
-    frame_padding: [8, 4]
+    frame_padding: [4, 3]
     frame_rounding: 4
     frame_border_size: 0
 

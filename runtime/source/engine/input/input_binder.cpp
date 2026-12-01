@@ -32,7 +32,7 @@ namespace CE::Input::Bindings {
     }
 
     void BindingManager::LoadBindings(const std::string& path) {
-        mBindings.clear();
+        // mBindings.clear();
 
         auto file = mVFS.OpenFile(path);
         if (!file) {
@@ -247,6 +247,38 @@ namespace CE::Input::Bindings {
     void BindingManager::ResetBindings() {
         mBindings.clear();
     }
+
+    bool BindingManager::IsAllBindingsPressed(const std::string& binding_name) {
+        auto it = mBindings.find(binding_name);
+
+        if (it == mBindings.end() || it->second.empty()) {
+            return false;
+        }
+
+        for (const auto& binding : it->second) {
+            const bool pressed = std::visit(
+                [this](auto&& key) -> bool {
+                    using T = std::decay_t<decltype(key)>;
+
+                    if constexpr (std::is_same_v<T, KeyboardKeys>) {
+                        return mKeyboardManager.IsKeyDown(key);
+                    } else if constexpr (std::is_same_v<T, MouseButtons>) {
+                        return mMouseManager.IsButtonDown(key);
+                    }
+
+                    return false;
+                },
+                binding
+            );
+
+            if (!pressed) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     BindingManager::BindingManager(Common::FS::VFS::VFS& vfs, Keyboard& keyboard_mgr, Mouse& mouse_mgr)
         : mVFS(vfs), mKeyboardManager(keyboard_mgr), mMouseManager(mouse_mgr) {}
 } // namespace CE::Input::Bindings

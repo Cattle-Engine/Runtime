@@ -9,8 +9,9 @@
 #include "ce_editor/constants.hpp"
 #include "ce_editor/editor.hpp"
 #include "ce_editor/state.hpp"
+#include "ce_editor/input/keybinds.hpp"
 #include "ce_editor/assets/editors/image_viewer.hpp"
-
+#include "ce_editor/assets/creators/tdf_creator.hpp"
 // UI windows
 #include "ce_editor/ui/proj_fs_browser_win.hpp"
 #include "ce_editor/ui/edit/project_manifest_editor.hpp"
@@ -87,6 +88,8 @@ namespace CE::Editor {
         mAssetEditorManger->Register<Assets::ImageViewer>("image/*");
         mAssetEditorManger->Register<Assets::TDFEditor>("application/vnd.ce.tdf");
 
+        mAssetCreator.Register(std::make_unique<Assets::TDFCreator>(*this));
+
         State state(*mVFS, *this);
 
         Status status = state.RestoreState();
@@ -138,6 +141,16 @@ namespace CE::Editor {
         }
 
         mMainToolBar.Draw();
+
+        return true;
+    }
+
+    bool EditorInstance::OnLogic() {
+        for (auto binding : Keybinds::kKeyBindActions) {
+            if (mInputBindingManager->IsAllBindingsPressed(binding.name.data())) {
+                binding.action(*this);
+            }
+        }
 
         return true;
     }

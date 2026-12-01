@@ -17,7 +17,7 @@ namespace CE::Editor::Assets {
             return ".tdf";
         }
 
-        bool Create(std::string_view vfs_path) override;
+        Status Create(std::string_view vfs_path) override;
 
     private:
         EditorInstance& mInstance;

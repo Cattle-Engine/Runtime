@@ -17,6 +17,7 @@
 #include "ce_runtime/settings.hpp"
 #include "ce_runtime/common/misc/error_box.hpp"
 
+#include "ce_editor/assets/asset_creator_manager.hpp"
 #include "ce_editor/state.hpp"
 #include "ce_editor/ui/layout.hpp"
 #include "ce_editor/ui/toolbar.hpp"
@@ -57,6 +58,7 @@ namespace CE::Editor {
             Assets::AssetEditorManager& GetAssetEditorManager() { return *mAssetEditorManger; }
             Renderer::IRenderer& GetRenderer() { return *mRenderer; }
             UI::UILayout& GetUILayout() { return mUILayout; }
+            Assets::AssetCreatorManager& GetAssetCreatorManager() { return mAssetCreator; }
 
             // Returns the VFS. Useful for windows/systems that need to do VFS operations.
             Common::FS::VFS::VFS& GetVFS() { return *mVFS; }
@@ -71,7 +73,8 @@ namespace CE::Editor {
             }
 
             bool OnImGui() override;
-            
+            bool OnLogic() override;
+
             // void OnInitialise() override;
 
             InstanceRuntimeConf PrepareRuntimeData()  override;
@@ -90,7 +93,10 @@ namespace CE::Editor {
             bool mProjectMounted = false;
 
             Settings::SettingsManager mSettings = Settings::SettingsManager("org.cattle_engine.editor");
+            
+            // asset stuff
             std::unique_ptr<Assets::AssetEditorManager> mAssetEditorManger;
+            Assets::AssetCreatorManager mAssetCreator;
 
             // ui stuff
             std::vector<std::unique_ptr<UI::IWindow>> mUIWindows;

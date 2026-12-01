@@ -3,11 +3,21 @@
 #include "ce_common/tracelog.hpp"
 
 namespace CE::Editor::Assets {
-    bool TDFCreator::Create(std::string_view vfs_path) {
+    Status TDFCreator::Create(std::string_view vfs_path) {
         auto& vfs = mInstance.GetVFS();
 
-        if (vfs_path.empty() || vfs.FileExists(vfs_path)) {
-            return false;
+        if (vfs_path.empty()) {
+            return Error {
+                .message = "VFS path cannot be empty",
+                .context = "TDFCreator::Create",
+            };
+        }
+
+        if (vfs.FileExists(vfs_path)) {
+            return Error {
+                .message = "Asset already exists",
+                .context = "TDFCreator::Create",
+            };
         }
 
         try {
@@ -19,10 +29,19 @@ namespace CE::Editor::Assets {
                 bytes.size()
             );
 
-            return vfs.WriteFromString(vfs_path, contents);
+            if(!vfs.WriteFromString(vfs_path, contents)) {
+                return Error {
+                    .message = "Failed to write to VFS",
+                    .context = "TDFCreator::Create",
+                };
+            }
         } catch (const std::exception& e) {
             CE_LOG(CECommon::LogLevel::Error, "Failed to create TDF asset '{}': {}", vfs_path, e.what());
-            return false;
+            return Error {
+                .message = e.what(),
+                .context = "TDFCreator::Create",
+            };
         }
+        return {};
     }
 }

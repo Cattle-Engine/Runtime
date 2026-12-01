@@ -189,13 +189,18 @@ namespace CE::Editor::Assets {
         auto it = mOpenEditors.find(key);
 
         if (it != mOpenEditors.end()) {
-            CE_LOG(
-                CECommon::LogLevel::Debug,
-                "[AssetEditorManager] Asset already open: '{}'",
-                vfs_path
-            );
+            if (it->second->IsWindowOpen()) {
+                CE_LOG(
+                    CECommon::LogLevel::Debug,
+                    "[AssetEditorManager] Asset already open: '{}'",
+                    vfs_path
+                );
 
-            return it->second.get();
+                return it->second.get();
+            }
+
+            it->second->Close();
+            mOpenEditors.erase(it);
         }
 
         const auto mime_type = DetectMimeType(vfs_path);
@@ -283,6 +288,14 @@ namespace CE::Editor::Assets {
         }
         
         mOpenEditors.clear();
+    }
+
+    void AssetEditorManager::SaveAllOpenEditors() {
+        for (auto& [path, editor] : mOpenEditors) {
+            if (editor) {
+                editor->Save();
+            }
+        }
     }
     
     IAssetEditor* AssetEditorManager::Get(std::string_view vfs_path) const {

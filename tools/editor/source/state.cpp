@@ -1,6 +1,7 @@
 #include "ce_editor/editor.hpp"
 #include "ce_editor/state.hpp"
 #include "ce_editor/constants.hpp"
+#include "ce_editor/input/keybinds.hpp"
 
 #include "ce_common/tdf.hpp"
 #include "ce_common/tracelog.hpp"
@@ -17,11 +18,11 @@ namespace CE::Editor {
 
     Status State::SaveCurrentState() {
         try {
-            if (!mVFS.FileExists(kEditorDataPath)) {
-                mVFS.CreateFile(kEditorDataPath);
+            if (!mVFS.FileExists(kEditorStatePath)) {
+                mVFS.CreateFile(kEditorStatePath);
             }
 
-            auto file = mVFS.OpenFile(kEditorDataPath, OpenFlags::Write | OpenFlags::Create);
+            auto file = mVFS.OpenFile(kEditorStatePath, OpenFlags::Write | OpenFlags::Create);
             if (!file) return Error {
                 .message = "Failed to open editor state file",
                 .context = "State::SaveCurrentState()",
@@ -48,6 +49,8 @@ namespace CE::Editor {
             out["last_open_projs"] = std::move(recent_projects);
 
             out.Write(stream);
+
+            mInstance.mInputBindingManager->FlushBindings(std::string(kEditorKeybindsPath));
         } catch (const std::exception& e) {
             return Error {
                 .message = e.what(),
@@ -58,12 +61,12 @@ namespace CE::Editor {
     }
 
     Status State::RestoreState() {
-        if(!mVFS.FileExists(kEditorDataPath)) {
+        if(!mVFS.FileExists(kEditorStatePath)) {
             CE_LOG(LogLevel::Warn, "[EditorState] Editor state file does not exist. First run?");
             return {};
         }
 
-        auto file = mVFS.OpenFile(kEditorDataPath, OpenFlags::Read);
+        auto file = mVFS.OpenFile(kEditorStatePath, OpenFlags::Read);
         if (!file) return Error {
             .message = "Failed to open editor state file",
             .context = "State::RestoreState()",
@@ -119,6 +122,8 @@ namespace CE::Editor {
             }
             mInstance.mWindow->SetWindowSize(win_size, Common::WindowMode::Windowed);
             mInstance.mWindow->MaximiseWindow(window_maximised);
+            Keybinds::RegisterDefaultBindings(*mInstance.mInputBindingManager);
+            mInstance.mInputBindingManager->LoadBindings(std::string(kEditorKeybindsPath));
         } catch (const TDF::Error& e) {
             return Error {
                 .message = e.what(),
