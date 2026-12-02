@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -591,10 +592,6 @@ namespace CE::Editor::Assets {
         mDirty = false;
     }
 
-    // ---------------------------------------------------------------------
-    // UI
-    // ---------------------------------------------------------------------
-
     void TCFEditor::Draw() {
         if (!mWindowOpen)
             return;
@@ -607,6 +604,10 @@ namespace CE::Editor::Assets {
         if (!ImGui::Begin(name.c_str(), &mWindowOpen)) {
             ImGui::End();
             return;
+        }
+
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            mEditorInstance.GetAssetEditorManager().SetLastFocusedEditor(this);
         }
 
         auto project = mEditorInstance.GetProject();

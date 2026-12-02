@@ -31,6 +31,7 @@ namespace CE::Editor::Assets {
         virtual void Open(std::string_view vfs_path) = 0;
         virtual void Close() = 0;
         virtual void Save() {}
+        virtual bool HasUnsavedChanges() const { return false; }
     };
     
     class AssetEditorManager {
@@ -59,19 +60,38 @@ namespace CE::Editor::Assets {
             }
             
             void Register(const std::string& mime_pattern, EditorFactory factory);
-            
+            void RegisterExtension(
+                const std::string& extension,
+                EditorFactory factory
+            );
+
+            template<typename T>
+            void RegisterExtension(const std::string& extension) {
+                RegisterExtension(
+                    extension,
+                    [this]() {
+                        return std::make_unique<T>(this->mInstance);
+                    }
+                );
+            }
+
             static bool MatchWildcard(std::string_view pattern, std::string_view value);
             
             std::optional<std::string> DetectMimeType(std::string_view vfs_path) const;
             
             bool CanOpen(std::string_view vfs_path) const;
+            // checks for MIME first, and then checks for file extensions.
             IAssetEditor* Open(std::string_view vfs_path);
             
             void Close(std::string_view vfs_path);
             void CloseAll();
             void SaveAllOpenEditors();
             void SaveCurrentFocusedEditor();
-            
+            // Called after an editor window requests to close. Returns true when
+            // the caller may remove the editor immediately.
+            bool RequestClose(std::string_view vfs_path);
+            void DrawCloseConfirmation();
+            void SetLastFocusedEditor(IAssetEditor* editor);
             IAssetEditor* Get(std::string_view vfs_path) const;
             bool IsOpen(std::string_view vfs_path) const;
             
@@ -102,10 +122,16 @@ namespace CE::Editor::Assets {
             );
             
             const EditorFactory* FindFactory(std::string_view mime_type) const;
-            
+            void DiscardPendingClose();
+            std::optional<std::string> DetectExtension(
+                std::string_view vfs_path
+            ) const;
+            IAssetEditor* mLastFocusedEditor = nullptr;
+            std::optional<std::string> mPendingClosePath;
             magic_t mMagic = nullptr;
             EditorInstance& mInstance;
             Common::FS::VFS::VFS& mVFS;
+            std::unordered_map<std::string, EditorFactory> mExtensionProviders;
             std::vector<std::string> mMagicDatabaseContents;
             std::vector<ProviderEntry> mProviders;
             std::unordered_map<std::string, std::unique_ptr<IAssetEditor>> mOpenEditors;

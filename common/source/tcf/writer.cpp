@@ -682,9 +682,30 @@ namespace CECommon::TCF {
             return false;
         }
 
-        mFile.seekp(0, std::ios::end);
+Edit        if (mFiles.empty()) {
+            mFile.seekp(static_cast<std::streamoff>(TCFArchive::kHeaderSize), std::ios::beg);
+        } else {
+            mFile.seekp(0, std::ios::end);
+        }
 
-        const uint64_t file_info_offset = static_cast<uint64_t>(mFile.tellp());
+        if (!mFile) {
+            CE_LOG(LogLevel::Error, "[TCFWriter] Failed to position output stream");
+            return false;
+        }
+
+        const std::streampos end_position = mFile.tellp();
+
+        if (end_position == std::streampos(-1)) {
+            CE_LOG(LogLevel::Error, "[TCFWriter] Failed to determine archive position");
+            return false;
+        }
+
+        const uint64_t file_info_offset = static_cast<uint64_t>(end_position);
+
+        if (file_info_offset < TCFArchive::kHeaderSize) {
+            CE_LOG(LogLevel::Error, "[TCFWriter] Invalid archive position: {}", file_info_offset);
+            return false;
+        }
 
         if (!WriteFileInfo()) {
             CE_LOG(LogLevel::Error, "[TCFWriter] Failed to write file info");

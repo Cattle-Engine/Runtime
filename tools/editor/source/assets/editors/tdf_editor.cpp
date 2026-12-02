@@ -501,6 +501,10 @@ namespace CE::Editor::Assets {
             return;
         }
 
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            mEditorInstance.GetAssetEditorManager().SetLastFocusedEditor(this);
+        }
+
         auto project = mEditorInstance.GetProject();
         if (!project) {
             ImGui::TextDisabled("No Project loaded");

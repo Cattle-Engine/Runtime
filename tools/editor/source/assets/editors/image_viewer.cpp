@@ -88,6 +88,10 @@ namespace CE::Editor::Assets {
             return;
         }
 
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            mEditorInstance.GetAssetEditorManager().SetLastFocusedEditor(this);
+        }
+
         // Toolbar
         if (ImGui::Button("Fit")) {
             mFitToWindow = true;

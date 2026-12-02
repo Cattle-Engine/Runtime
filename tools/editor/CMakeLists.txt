@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.16)
 
 project(ce_editor VERSION 1.0.0 LANGUAGES CXX)
@@ -6,6 +5,21 @@ project(ce_editor VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(FetchContent)
+
+FetchContent_Declare(
+    ImGuiColorTextEdit
+    GIT_REPOSITORY https://github.com/BalazsJako/ImGuiColorTextEdit.git
+    GIT_TAG master
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_GetProperties(ImGuiColorTextEdit)
+
+if(NOT imguicolortextedit_POPULATED)
+    FetchContent_Populate(ImGuiColorTextEdit)
+endif()
 
 file(GLOB_RECURSE CE_EDITOR_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp"
@@ -15,6 +29,10 @@ find_package(yaml-cpp CONFIG REQUIRED)
 find_package(unofficial-libmagic CONFIG REQUIRED)
 
 add_executable(ce_editor ${CE_EDITOR_SOURCES})
+
+target_sources(ce_editor PRIVATE
+    "${imguicolortextedit_SOURCE_DIR}/TextEditor.cpp"
+)
 
 if(WIN32)
     enable_language(RC)
@@ -43,6 +61,7 @@ endif()
 
 target_include_directories(ce_editor PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${imguicolortextedit_SOURCE_DIR}"
 )
 
 target_link_libraries(ce_editor PRIVATE
@@ -58,7 +77,7 @@ set_target_properties(ce_editor PROPERTIES
     OUTPUT_NAME ce_editor
 )
 
-# Keep the editor runnable directly from the build output.  The runtime mounts
+# Keep the editor runnable directly from the build output. The runtime mounts
 # this directory as its VFS root, so compile the engine shaders beside it rather
 # than requiring a separate shader compiler or an asset-packaging step.
 if(NOT TARGET ce_shaderc)
@@ -98,6 +117,7 @@ file(GLOB_RECURSE CE_EDITOR_RUNTIME_SHADER_SOURCES CONFIGURE_DEPENDS
 )
 
 set(CE_EDITOR_RUNTIME_SHADER_OUTPUTS)
+
 foreach(shader_source IN LISTS CE_EDITOR_RUNTIME_SHADER_SOURCES)
     file(RELATIVE_PATH shader_relative
         "${CE_EDITOR_RUNTIME_SHADER_SOURCE_DIR}"
@@ -125,4 +145,5 @@ endforeach()
 add_custom_target(ce_editor_runtime_shaders
     DEPENDS ${CE_EDITOR_RUNTIME_SHADER_OUTPUTS}
 )
+
 add_dependencies(ce_editor ce_editor_runtime_shaders)

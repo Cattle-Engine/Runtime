@@ -28,6 +28,7 @@ namespace CE::Editor::Assets {
         void Close() override;
         void Save() override;
         void Draw() override;
+        bool HasUnsavedChanges() const override { return mDirty; }
 
     private:
         EditorInstance& mEditorInstance;

@@ -51,7 +51,9 @@ namespace CE::Editor::Assets {
     }
     
     AssetEditorManager::AssetEditorManager(AssetEditorManager&& other) noexcept
-    : mMagic(std::exchange(other.mMagic, nullptr))
+    : mLastFocusedEditor(std::exchange(other.mLastFocusedEditor, nullptr))
+    , mPendingClosePath(std::move(other.mPendingClosePath))
+    , mMagic(std::exchange(other.mMagic, nullptr))
     , mInstance(other.mInstance)
     , mVFS(other.mVFS)
     , mMagicDatabaseContents(std::move(other.mMagicDatabaseContents))
@@ -169,15 +171,27 @@ namespace CE::Editor::Assets {
             return mime_type;
     }
     
+
     bool AssetEditorManager::CanOpen(std::string_view vfs_path) const {
         if (mOpenEditors.contains(std::string(vfs_path))) {
             return true;
         }
-        
+
+        // First, attempt content-based MIME detection.
         const auto mime_type = DetectMimeType(vfs_path);
-        
-        return mime_type.has_value() &&
-        FindFactory(*mime_type) != nullptr;
+
+        if (mime_type && FindFactory(*mime_type)) {
+            return true;
+        }
+
+        // Fall back to extension-based detection.
+        const auto extension = DetectExtension(vfs_path);
+
+        if (!extension) {
+            return false;
+        }
+
+        return mExtensionProviders.contains(*extension);
     }
 
     IAssetEditor* AssetEditorManager::Open(std::string_view vfs_path) {
@@ -206,12 +220,50 @@ namespace CE::Editor::Assets {
             mOpenEditors.erase(it);
         }
 
+        const EditorFactory* factory = nullptr;
+        std::string detection_type;
+
+        // First, attempt content-based MIME detection.
         const auto mime_type = DetectMimeType(vfs_path);
 
-        if (!mime_type) {
+        if (mime_type) {
+            CE_LOG(
+                CECommon::LogLevel::Debug,
+                "[AssetEditorManager] Detected MIME type: '{}'",
+                *mime_type
+            );
+
+            factory = FindFactory(*mime_type);
+
+            if (factory) {
+                detection_type = *mime_type;
+            }
+        }
+
+        // Fall back to extension-based detection.
+        if (!factory) {
+            const auto extension = DetectExtension(vfs_path);
+
+            if (extension) {
+                CE_LOG(
+                    CECommon::LogLevel::Debug,
+                    "[AssetEditorManager] Falling back to extension: '{}'",
+                    *extension
+                );
+
+                const auto ext_it = mExtensionProviders.find(*extension);
+
+                if (ext_it != mExtensionProviders.end()) {
+                    factory = &ext_it->second;
+                    detection_type = *extension;
+                }
+            }
+        }
+
+        if (!factory) {
             CE_LOG(
                 CECommon::LogLevel::Error,
-                "[AssetEditorManager] Failed to detect MIME type for '{}'",
+                "[AssetEditorManager] No editor factory registered for asset '{}'",
                 vfs_path
             );
 
@@ -220,26 +272,8 @@ namespace CE::Editor::Assets {
 
         CE_LOG(
             CECommon::LogLevel::Debug,
-            "[AssetEditorManager] Detected MIME type: '{}'",
-            *mime_type
-        );
-
-        const auto* factory = FindFactory(*mime_type);
-
-        if (!factory) {
-            CE_LOG(
-                CECommon::LogLevel::Error,
-                "[AssetEditorManager] No editor factory registered for MIME type '{}'",
-                *mime_type
-            );
-
-            return nullptr;
-        }
-
-        CE_LOG(
-            CECommon::LogLevel::Debug,
-            "[AssetEditorManager] Found editor factory for '{}'",
-            *mime_type
+            "[AssetEditorManager] Found editor factory using '{}'",
+            detection_type
         );
 
         auto editor = (*factory)();
@@ -248,7 +282,7 @@ namespace CE::Editor::Assets {
             CE_LOG(
                 CECommon::LogLevel::Error,
                 "[AssetEditorManager] Editor factory returned nullptr for '{}'",
-                *mime_type
+                detection_type
             );
 
             return nullptr;
@@ -271,44 +305,121 @@ namespace CE::Editor::Assets {
 
         return ptr;
     }
+
     
     void AssetEditorManager::Close(std::string_view vfs_path) {
-        auto it = mOpenEditors.find(std::string(vfs_path));
-        
-        if (it == mOpenEditors.end()) {
-            return;
+        const std::string path(vfs_path);
+        if (RequestClose(path)) {
+            mOpenEditors.erase(path);
         }
-        
-        it->second->Close();
-        mOpenEditors.erase(it);
     }
     
     void AssetEditorManager::CloseAll() {
+        mLastFocusedEditor = nullptr;
+        mPendingClosePath.reset();
+
         for (auto& [path, editor] : mOpenEditors) {
             if (editor) {
                 editor->Close();
             }
         }
-        
+
         mOpenEditors.clear();
     }
 
     void AssetEditorManager::SaveCurrentFocusedEditor() {
-        ImGuiWindow* focused_window = ImGui::GetCurrentContext()->NavWindow;
-
-        if (focused_window == nullptr) {
-            CE_LOG(CECommon::LogLevel::Warn, "[AssetEditorManager] No window is focused!");
+        if (!mLastFocusedEditor) {
+            CE_LOG(
+                CECommon::LogLevel::Warn,
+                "[AssetEditorManager] No asset editor has been focused!"
+            );
             return;
         }
 
-        for (const auto& win : mOpenEditors) {
-            if (focused_window->Name == win.second->GetWindowName()) {
-                win.second->Save();
-                return;
+        mLastFocusedEditor->Save();
+    }
+
+    bool AssetEditorManager::RequestClose(std::string_view vfs_path) {
+        auto it = mOpenEditors.find(std::string(vfs_path));
+        if (it == mOpenEditors.end()) {
+            return false;
+        }
+
+        auto& editor = it->second;
+        if (editor->HasUnsavedChanges()) {
+            // The window close button has already changed this flag. Restore it
+            // until the user explicitly chooses what to do with their changes.
+            editor->SetWindowOpen(true);
+            if (!mPendingClosePath) {
+                mPendingClosePath = it->first;
+            }
+            return false;
+        }
+
+        if (mLastFocusedEditor == editor.get()) {
+            mLastFocusedEditor = nullptr;
+        }
+        editor->Close();
+        return true;
+    }
+
+    void AssetEditorManager::DiscardPendingClose() {
+        if (!mPendingClosePath) {
+            return;
+        }
+
+        auto it = mOpenEditors.find(*mPendingClosePath);
+        if (it != mOpenEditors.end()) {
+            if (mLastFocusedEditor == it->second.get()) {
+                mLastFocusedEditor = nullptr;
+            }
+            it->second->Close();
+            mOpenEditors.erase(it);
+        }
+        mPendingClosePath.reset();
+    }
+
+    void AssetEditorManager::DrawCloseConfirmation() {
+        if (!mPendingClosePath) {
+            return;
+        }
+
+        const std::string popup_id = "Unsaved changes###AssetEditorUnsavedChanges";
+        ImGui::OpenPopup(popup_id.c_str());
+        if (!ImGui::BeginPopupModal(popup_id.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            return;
+        }
+
+        ImGui::Text("Save changes to '%s' before closing?", mPendingClosePath->c_str());
+        ImGui::TextDisabled("Your unsaved changes will be lost if you discard them.");
+        ImGui::Separator();
+
+        if (ImGui::Button("Save")) {
+            const auto it = mOpenEditors.find(*mPendingClosePath);
+            if (it == mOpenEditors.end()) {
+                mPendingClosePath.reset();
+                ImGui::CloseCurrentPopup();
+            } else {
+                it->second->Save();
+                if (!it->second->HasUnsavedChanges()) {
+                    DiscardPendingClose();
+                    ImGui::CloseCurrentPopup();
+                }
             }
         }
-        CE_LOG(CECommon::LogLevel::Debug, "[AssetEditorManager] Focused window does not belong to asset editor manager!");
-    }   
+        ImGui::SameLine();
+        if (ImGui::Button("Discard")) {
+            DiscardPendingClose();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            mPendingClosePath.reset();
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
 
     void AssetEditorManager::SaveAllOpenEditors() {
         for (auto& [path, editor] : mOpenEditors) {
@@ -480,5 +591,53 @@ namespace CE::Editor::Assets {
         
         return true;
     }
-    
+
+    void AssetEditorManager::SetLastFocusedEditor(IAssetEditor* editor) {
+        mLastFocusedEditor = editor;
+    }
+
+    void AssetEditorManager::RegisterExtension(
+        const std::string& extension,
+        EditorFactory factory
+    ) {
+        if (extension.empty() || !factory) {
+            return;
+        }
+
+        std::string normalized = extension;
+
+        if (normalized.front() != '.') {
+            normalized.insert(normalized.begin(), '.');
+        }
+
+        std::transform(
+            normalized.begin(),
+            normalized.end(),
+            normalized.begin(),
+            ToLowerAscii
+        );
+
+        mExtensionProviders[normalized] = std::move(factory);
+    }
+
+    std::optional<std::string> AssetEditorManager::DetectExtension(
+        std::string_view vfs_path
+    ) const {
+        const std::filesystem::path path(vfs_path);
+
+        std::string extension = path.extension().string();
+
+        if (extension.empty()) {
+            return std::nullopt;
+        }
+
+        std::transform(
+            extension.begin(),
+            extension.end(),
+            extension.begin(),
+            ToLowerAscii
+        );
+
+        return extension;
+    }
 }

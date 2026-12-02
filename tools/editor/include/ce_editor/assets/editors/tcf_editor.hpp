@@ -73,6 +73,7 @@ namespace CE::Editor::Assets {
         void Close();
         void Save();
         void Draw();
+        bool HasUnsavedChanges() const override { return mDirty; }
 
         bool IsOpen() const { return mWindowOpen; }
 
@@ -84,7 +85,7 @@ namespace CE::Editor::Assets {
 
         EditorInstance& mEditorInstance;
 
-        bool mWindowOpen = true;
+        // bool mWindowOpen = true;
         bool mDirty = false;
         std::string mTCFPath;
 
