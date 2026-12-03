@@ -496,7 +496,15 @@ namespace CE::Editor::Assets {
             ImGuiCond_FirstUseEver
         );
 
-        if (!ImGui::Begin(name.c_str(), &mWindowOpen)) {
+        bool window_open = true;
+
+        const bool visible = ImGui::Begin(name.c_str(), &window_open);
+
+        if (!window_open) {
+            mCloseRequested = true;
+        }
+
+        if (!visible) {
             ImGui::End();
             return;
         }

@@ -69,16 +69,15 @@ namespace CE::Editor::Assets {
             : IAssetEditor(instance),
             mEditorInstance(instance) {}
 
-        void Open(std::string_view vfs_path);
-        void Close();
-        void Save();
-        void Draw();
+        void Open(std::string_view vfs_path) override;
+        void Close() override;
+        void Save() override;
+        void Draw() override;
         bool HasUnsavedChanges() const override { return mDirty; }
 
         bool IsOpen() const { return mWindowOpen; }
-
+        std::string GetWindowName() override; 
     private:
-        std::string GetWindowName();
         void ShowAddDialog(const std::string& target_dir, bool folder);
         void ShowExportDialog(const TCFNode& node);
         void ResetViewState();

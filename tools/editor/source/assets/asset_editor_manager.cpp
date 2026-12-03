@@ -53,6 +53,7 @@ namespace CE::Editor::Assets {
     AssetEditorManager::AssetEditorManager(AssetEditorManager&& other) noexcept
     : mLastFocusedEditor(std::exchange(other.mLastFocusedEditor, nullptr))
     , mPendingClosePath(std::move(other.mPendingClosePath))
+    , mOpenCloseConfirmation(std::exchange(other.mOpenCloseConfirmation, false))
     , mMagic(std::exchange(other.mMagic, nullptr))
     , mInstance(other.mInstance)
     , mVFS(other.mVFS)
@@ -317,6 +318,7 @@ namespace CE::Editor::Assets {
     void AssetEditorManager::CloseAll() {
         mLastFocusedEditor = nullptr;
         mPendingClosePath.reset();
+        mOpenCloseConfirmation = false;
 
         for (auto& [path, editor] : mOpenEditors) {
             if (editor) {
@@ -346,19 +348,22 @@ namespace CE::Editor::Assets {
         }
 
         auto& editor = it->second;
+
         if (editor->HasUnsavedChanges()) {
-            // The window close button has already changed this flag. Restore it
-            // until the user explicitly chooses what to do with their changes.
             editor->SetWindowOpen(true);
+
             if (!mPendingClosePath) {
                 mPendingClosePath = it->first;
+                mOpenCloseConfirmation = true;
             }
+
             return false;
         }
 
         if (mLastFocusedEditor == editor.get()) {
             mLastFocusedEditor = nullptr;
         }
+
         editor->Close();
         return true;
     }
@@ -385,8 +390,17 @@ namespace CE::Editor::Assets {
         }
 
         const std::string popup_id = "Unsaved changes###AssetEditorUnsavedChanges";
-        ImGui::OpenPopup(popup_id.c_str());
-        if (!ImGui::BeginPopupModal(popup_id.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+
+        if (mOpenCloseConfirmation) {
+            ImGui::OpenPopup(popup_id.c_str());
+            mOpenCloseConfirmation = false;
+        }
+
+        if (!ImGui::BeginPopupModal(
+            popup_id.c_str(),
+            nullptr,
+            ImGuiWindowFlags_AlwaysAutoResize
+        )) {
             return;
         }
 
@@ -396,23 +410,29 @@ namespace CE::Editor::Assets {
 
         if (ImGui::Button("Save")) {
             const auto it = mOpenEditors.find(*mPendingClosePath);
+
             if (it == mOpenEditors.end()) {
                 mPendingClosePath.reset();
                 ImGui::CloseCurrentPopup();
             } else {
                 it->second->Save();
+
                 if (!it->second->HasUnsavedChanges()) {
                     DiscardPendingClose();
                     ImGui::CloseCurrentPopup();
                 }
             }
         }
+
         ImGui::SameLine();
+
         if (ImGui::Button("Discard")) {
             DiscardPendingClose();
             ImGui::CloseCurrentPopup();
         }
+
         ImGui::SameLine();
+
         if (ImGui::Button("Cancel")) {
             mPendingClosePath.reset();
             ImGui::CloseCurrentPopup();
@@ -420,7 +440,7 @@ namespace CE::Editor::Assets {
 
         ImGui::EndPopup();
     }
-
+    
     void AssetEditorManager::SaveAllOpenEditors() {
         for (auto& [path, editor] : mOpenEditors) {
             if (editor) {

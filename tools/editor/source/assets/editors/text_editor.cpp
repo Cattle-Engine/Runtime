@@ -25,7 +25,7 @@ namespace CE::Editor::Assets {
             return ImGui::IsKeyPressed(key, false);
         }
 
-        // Replaces ImGui::SeparatorEx(Vertical), which needs imgui_internal.h.
+
         void ToolbarSeparator() {
             ImGui::SameLine();
             ImGui::TextDisabled("|");
@@ -51,13 +51,13 @@ namespace CE::Editor::Assets {
             return result;
         }
 
-        // Byte offset -> widget coordinates. Columns are *visual* columns:
-        // tabs expand to the next tab stop, UTF-8 sequences count once.
-        TextEditor::Coordinates GetCoordinates(
+        // Byte offset -> widget document position. UTF-8 sequences count
+        // as one glyph, matching TextEditor::DocPos.
+        TextEditor::DocPos GetCoordinates(
             const std::string& text,
             size_t offset
         ) {
-            TextEditor::Coordinates result{};
+            TextEditor::DocPos result{};
 
             offset = std::min(offset, text.size());
 
@@ -65,13 +65,10 @@ namespace CE::Editor::Assets {
                 const char c = text[i];
 
                 if (c == '\n') {
-                    ++result.mLine;
-                    result.mColumn = 0;
-                } else if (c == '\t') {
-                    result.mColumn =
-                        ((result.mColumn / kTabSize) * kTabSize) + kTabSize;
+                    ++result.line;
+                    result.index = 0;
                 } else if (!IsUtf8Continuation(c)) {
-                    ++result.mColumn;
+                    ++result.index;
                 }
             }
 
@@ -81,12 +78,12 @@ namespace CE::Editor::Assets {
         // Widget coordinates -> byte offset (inverse of the above).
         size_t GetOffset(
             const std::string& text,
-            const TextEditor::Coordinates& coords
+            const TextEditor::DocPos& coords
         ) {
             size_t offset = 0;
             int line = 0;
 
-            while (offset < text.size() && line < coords.mLine) {
+            while (offset < text.size() && line < static_cast<int>(coords.line)) {
                 if (text[offset] == '\n')
                     ++line;
                 ++offset;
@@ -96,13 +93,9 @@ namespace CE::Editor::Assets {
 
             while (offset < text.size() &&
                    text[offset] != '\n' &&
-                   column < coords.mColumn) {
-                if (text[offset] == '\t')
-                    column = ((column / kTabSize) * kTabSize) + kTabSize;
-                else
-                    ++column;
-
+                   column < static_cast<int>(coords.index)) {
                 ++offset;
+                ++column;
                 while (offset < text.size() &&
                        IsUtf8Continuation(text[offset])) {
                     ++offset;
@@ -116,30 +109,23 @@ namespace CE::Editor::Assets {
     void TextAssetEditor::InitializeEditor() {
         mTextEditor.SetPalette(TextEditor::GetDarkPalette());
         mTextEditor.SetTabSize(kTabSize);
-        mTextEditor.SetShowWhitespaces(false);
-        mTextEditor.SetColorizerEnable(true);
-        mTextEditor.SetHandleKeyboardInputs(true);
+        mTextEditor.SetShowWhitespacesEnabled(false);
+        mTextEditor.SetCaretsVisible(true);
+        mTextEditor.ResetKeyMappings();
+        auto key_mappings = mTextEditor.GetKeyMappings();
+        key_mappings.deleteMapping(ImGuiMod_Ctrl | ImGuiKey_Z);
+        key_mappings.deleteMapping(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z);
+        key_mappings.deleteMapping(ImGuiMod_Ctrl | ImGuiKey_Y);
+        mTextEditor.SetKeyMappings(key_mappings);
+        ImGui::GetIO().ConfigInputTextCursorBlink = true;
 
-        mTextEditor.SetLanguageDefinition(
-            TextEditor::LanguageDefinition::CPlusPlus()
-        );
+        mTextEditor.SetLanguage(TextEditor::LookupLanguage("C++"));
 
         mTextEditor.SetText("");
     }
 
     std::string TextAssetEditor::GetEditorText() const {
-        // GetText() appends an extra '\n', so it does not round-trip with
-        // SetText(). Joining the lines does.
-        const auto lines = mTextEditor.GetTextLines();
-
-        std::string result;
-        for (size_t i = 0; i < lines.size(); ++i) {
-            if (i != 0)
-                result += '\n';
-            result += lines[i];
-        }
-
-        return result;
+        return mTextEditor.GetText();
     }
 
     void TextAssetEditor::SetLanguageFromPath(std::string_view path) {
@@ -161,34 +147,23 @@ namespace CE::Editor::Assets {
             extension == ".hxx" ||
             extension == ".h" ||
             extension == ".c") {
-            mTextEditor.SetLanguageDefinition(
-                TextEditor::LanguageDefinition::CPlusPlus()
-            );
+            mTextEditor.SetLanguage(TextEditor::LookupLanguage("C++"));
         } else if (extension == ".glsl" ||
                    extension == ".vert" ||
                    extension == ".frag") {
-            mTextEditor.SetLanguageDefinition(
-                TextEditor::LanguageDefinition::GLSL()
-            );
+            mTextEditor.SetLanguage(TextEditor::LookupLanguage("GLSL"));
         } else if (extension == ".lua") {
-            mTextEditor.SetLanguageDefinition(
-                TextEditor::LanguageDefinition::Lua()
-            );
+            mTextEditor.SetLanguage(TextEditor::LookupLanguage("Lua"));
         } else if (extension == ".sql") {
-            mTextEditor.SetLanguageDefinition(
-                TextEditor::LanguageDefinition::SQL()
-            );
+            mTextEditor.SetLanguage(TextEditor::LookupLanguage("SQL"));
         } else if (extension == ".hlsl") {
-            mTextEditor.SetLanguageDefinition(
-                TextEditor::LanguageDefinition::HLSL()
-            );
+            mTextEditor.SetLanguage(TextEditor::LookupLanguage("HLSL"));
         } else {
-            mTextEditor.SetLanguageDefinition(
-                TextEditor::LanguageDefinition()
-            );
+            mTextEditor.SetLanguage(nullptr);
         }
 
-        mTextEditor.SetColorizerEnable(mView.syntax_highlighting);
+        if (!mView.syntax_highlighting)
+            mTextEditor.SetLanguage(nullptr);
     }
 
     std::string TextAssetEditor::GetWindowName() {
@@ -256,12 +231,13 @@ namespace CE::Editor::Assets {
             mDirty = false;
 
             mTextEditor.SetText(*mDocument);
+            mTextEditor.SetFocus();
             mLastSyncedDocument = *mDocument;
 
             SetLanguageFromPath(mTextPath);
 
-            mTextEditor.SetReadOnly(mView.read_only);
-            mTextEditor.SetShowWhitespaces(mView.show_whitespace);
+            mTextEditor.SetReadOnlyEnabled(mView.read_only);
+            mTextEditor.SetShowWhitespacesEnabled(mView.show_whitespace);
 
             mView.find_text.clear();
             mView.replace_text.clear();
@@ -379,25 +355,21 @@ namespace CE::Editor::Assets {
         }
     }
 
-    void TextAssetEditor::DrawToolbar() {
+    void TextAssetEditor::DrawToolbar(UndoRedoSystem& undo_redo) {
         if (ImGui::Button("Save")) {
             Save();
         }
 
         ImGui::SameLine();
 
-        // NOTE: the widget has its own undo stack in addition to the
-        // project's UndoRedoSys; see the comment in Draw().
         if (ImGui::Button("Undo")) {
-            if (mTextEditor.CanUndo())
-                mTextEditor.Undo();
+            undo_redo.Undo();
         }
 
         ImGui::SameLine();
 
         if (ImGui::Button("Redo")) {
-            if (mTextEditor.CanRedo())
-                mTextEditor.Redo();
+            undo_redo.Redo();
         }
 
         ToolbarSeparator();
@@ -417,21 +389,22 @@ namespace CE::Editor::Assets {
         ToolbarSeparator();
 
         if (ImGui::Checkbox("Read only", &mView.read_only)) {
-            mTextEditor.SetReadOnly(mView.read_only);
+            mTextEditor.SetReadOnlyEnabled(mView.read_only);
         }
 
         ImGui::SameLine();
 
         if (ImGui::Checkbox("Whitespace", &mView.show_whitespace)) {
-            mTextEditor.SetShowWhitespaces(mView.show_whitespace);
+            mTextEditor.SetShowWhitespacesEnabled(mView.show_whitespace);
         }
 
         ImGui::SameLine();
 
         if (ImGui::Checkbox("Highlighting", &mView.syntax_highlighting)) {
-            mTextEditor.SetColorizerEnable(
-                mView.syntax_highlighting
-            );
+            if (mView.syntax_highlighting)
+                SetLanguageFromPath(mTextPath);
+            else
+                mTextEditor.SetLanguage(nullptr);
         }
     }
 
@@ -443,7 +416,7 @@ namespace CE::Editor::Assets {
 
         const size_t start = GetOffset(
             text,
-            mTextEditor.GetCursorPosition()
+            mTextEditor.GetMainCursorPosition()
         );
 
         size_t found = text.find(mView.find_text, start);
@@ -460,8 +433,8 @@ namespace CE::Editor::Assets {
             found + mView.find_text.size()
         );
 
-        mTextEditor.SetSelection(sel_start, sel_end);
-        mTextEditor.SetCursorPosition(sel_end);
+        mTextEditor.SelectRegion(sel_start, sel_end);
+        mTextEditor.SetCursor(sel_end);
     }
 
     void TextAssetEditor::DrawFindReplace() {
@@ -556,22 +529,49 @@ namespace CE::Editor::Assets {
         UpdateDirtyState();
     }
 
+    void TextAssetEditor::SyncEditorText() {
+        const auto cursor = mTextEditor.GetMainCursorPosition();
+        const auto selection_start = mTextEditor.GetMainCursorSelection().start;
+        const auto selection_end = mTextEditor.GetMainCursorSelection().end;
+
+        mTextEditor.SetText(*mDocument);
+
+        const auto text = *mDocument;
+
+        const auto clamp_position = [&](TextEditor::DocPos pos) {
+            pos.line = std::min(pos.line, mTextEditor.GetLineCount() - 1);
+
+            const auto line = mTextEditor.GetLineText(pos.line);
+            pos.index = std::min(pos.index, line.size());
+
+            return pos;
+        };
+
+        mTextEditor.SetCursor(clamp_position(cursor));
+        mTextEditor.SelectRegion(
+            clamp_position(selection_start),
+            clamp_position(selection_end)
+        );
+
+        mLastSyncedDocument = text;
+    }
+
     void TextAssetEditor::DrawStatusBar() {
-        const auto cursor = mTextEditor.GetCursorPosition();
+        const auto cursor = mTextEditor.GetMainCursorPosition();
 
         ImGui::Separator();
 
         ImGui::TextDisabled(
             "Ln %d, Col %d",
-            cursor.mLine + 1,
-            cursor.mColumn + 1
+            static_cast<int>(cursor.line + 1),
+            static_cast<int>(cursor.index + 1)
         );
 
         ImGui::SameLine();
 
         ImGui::TextDisabled(
             "| %d lines",
-            mTextEditor.GetTotalLines()
+            static_cast<int>(mTextEditor.GetLineCount())
         );
 
         ImGui::SameLine();
@@ -584,7 +584,7 @@ namespace CE::Editor::Assets {
 
         ImGui::TextDisabled(
             "| %s",
-            mTextEditor.IsOverwrite() ? "OVR" : "INS"
+            mTextEditor.IsOverwriteEnabled() ? "OVR" : "INS"
         );
 
         ImGui::SameLine();
@@ -622,7 +622,14 @@ namespace CE::Editor::Assets {
             ImGuiCond_FirstUseEver
         );
 
-        if (!ImGui::Begin(name.c_str(), &mWindowOpen)) {
+        bool window_open = true;
+        const bool visible = ImGui::Begin(name.c_str(), &window_open);
+
+        if (!window_open) {
+            mCloseRequested = true;
+        }
+
+        if (!visible) {
             ImGui::End();
             return;
         }
@@ -646,13 +653,20 @@ namespace CE::Editor::Assets {
             return;
         }
 
-        HandleKeyboardShortcuts();
-        if (*mDocument != mLastSyncedDocument) {
-            mTextEditor.SetText(*mDocument);
-            mLastSyncedDocument = *mDocument;
+        if (ImGui::IsWindowAppearing()) {
+            mTextEditor.SetFocus();
         }
 
-        DrawToolbar();
+        HandleKeyboardShortcuts();
+        if (*mDocument != mLastSyncedDocument) {
+            SyncEditorText();
+        }
+        auto& undo_redo = project->GetUndoRedoSys();
+        DrawToolbar(undo_redo);
+
+        if (*mDocument != mLastSyncedDocument) {
+            SyncEditorText();
+        }
         DrawFindReplace();
 
         ImGui::Separator();
@@ -674,27 +688,25 @@ namespace CE::Editor::Assets {
 
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
             ImGui::IsMouseHoveringRect(editor_pos, editor_end)) {
-            ImGui::SetKeyboardFocusHere();
+            mTextEditor.SetFocus();
         }
 
         mTextEditor.Render(
             "##text_editor",
             editor_size,
-            true
+            ImGuiChildFlags_None
         );
 
 
-        if (mTextEditor.IsTextChanged()) {
-            const std::string after = GetEditorText();
+        const std::string after = GetEditorText();
+        if (after != *mDocument) {
             std::string before = *mDocument;
 
-            if (after != before) {
-                project->GetUndoRedoSys().ExecuteCommand<TextEditCommand>(
-                    mDocument,
-                    std::move(before),
-                    after
-                );
-            }
+            project->GetUndoRedoSys().ExecuteCommand<TextEditCommand>(
+                mDocument,
+                std::move(before),
+                after
+            );
 
             mLastSyncedDocument = *mDocument;
         }

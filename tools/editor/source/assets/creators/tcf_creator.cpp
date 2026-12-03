@@ -1,6 +1,5 @@
 #include "ce_runtime/common/fs/file_provider.hpp"
 #include "ce_runtime/common/fs/ifile_stream.hpp"
-#include "ce_runtime/scripting/angelscript.hpp"
 
 #include "ce_common/tcf.hpp"
 #include "ce_common/tracelog.hpp"

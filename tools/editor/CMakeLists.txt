@@ -10,7 +10,7 @@ include(FetchContent)
 
 FetchContent_Declare(
     ImGuiColorTextEdit
-    GIT_REPOSITORY https://github.com/BalazsJako/ImGuiColorTextEdit.git
+    GIT_REPOSITORY https://github.com/goossens/ImGuiColorTextEdit.git
     GIT_TAG master
     GIT_SHALLOW TRUE
 )

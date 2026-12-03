@@ -601,7 +601,15 @@ namespace CE::Editor::Assets {
         mEditorInstance.GetUILayout().DockWindow(name.c_str(), UI::DockPosition::Center);
         ImGui::SetNextWindowSize(ImVec2(760, 520), ImGuiCond_FirstUseEver);
 
-        if (!ImGui::Begin(name.c_str(), &mWindowOpen)) {
+        bool window_open = true;
+
+        const bool win_visible = ImGui::Begin(name.c_str(), &window_open);
+
+        if (!window_open) {
+            mCloseRequested = true;
+        }
+
+        if (!win_visible) {
             ImGui::End();
             return;
         }

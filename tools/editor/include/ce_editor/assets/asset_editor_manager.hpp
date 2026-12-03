@@ -24,14 +24,17 @@ namespace CE::Editor {
 
 namespace CE::Editor::Assets {
     class IAssetEditor : public UI::IWindow {
-    public:
-        using UI::IWindow::IWindow;
-        virtual ~IAssetEditor() = default;
-        
-        virtual void Open(std::string_view vfs_path) = 0;
-        virtual void Close() = 0;
-        virtual void Save() {}
-        virtual bool HasUnsavedChanges() const { return false; }
+        public:
+            using UI::IWindow::IWindow;
+            virtual ~IAssetEditor() = default;
+            
+            virtual void Open(std::string_view vfs_path) = 0;
+            virtual void Close() = 0;
+            virtual void Save() {}
+            virtual bool HasUnsavedChanges() const { return false; }
+            bool ConsumeCloseRequest() { return std::exchange(mCloseRequested, false); }
+        protected:
+            bool mCloseRequested = false; // NOLINT
     };
     
     class AssetEditorManager {
@@ -128,6 +131,7 @@ namespace CE::Editor::Assets {
             ) const;
             IAssetEditor* mLastFocusedEditor = nullptr;
             std::optional<std::string> mPendingClosePath;
+            bool mOpenCloseConfirmation = false;
             magic_t mMagic = nullptr;
             EditorInstance& mInstance;
             Common::FS::VFS::VFS& mVFS;

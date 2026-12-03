@@ -16,6 +16,7 @@
 #include "ce_runtime/rendering/resources/texture_manager.hpp"
 #include "ce_runtime/settings.hpp"
 #include "ce_runtime/common/misc/error_box.hpp"
+#include "ce_runtime/input/key_repeat.hpp"
 
 #include "ce_editor/assets/asset_creator_manager.hpp"
 #include "ce_editor/state.hpp"
@@ -103,6 +104,10 @@ namespace CE::Editor {
             std::unique_ptr<UI::ThemeManager> mThemeManager;
             UI::MainViewPortToolBar mMainToolBar;
             UI::UILayout mUILayout;
+
+            // input 
+            Input::KeyRepeat mUndoRepeat;
+            Input::KeyRepeat mRedoRepeat;
 
             std::array<std::string, kMaxRecentProjects> mRecentProjects;
             bool mProjectLoaded = false;

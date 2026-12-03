@@ -682,7 +682,7 @@ namespace CECommon::TCF {
             return false;
         }
 
-Edit        if (mFiles.empty()) {
+        if (mFiles.empty()) {
             mFile.seekp(static_cast<std::streamoff>(TCFArchive::kHeaderSize), std::ios::beg);
         } else {
             mFile.seekp(0, std::ios::end);

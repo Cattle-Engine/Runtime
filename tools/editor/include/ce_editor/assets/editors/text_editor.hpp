@@ -72,15 +72,14 @@ namespace CE::Editor::Assets {
             void InitializeEditor();
             void SetLanguageFromPath(std::string_view path);
 
-            void DrawToolbar();
+            void DrawToolbar(UndoRedoSystem& undo_redo);
             void DrawFindReplace();
             void DrawStatusBar();
-
+            void SyncEditorText();
             void HandleKeyboardShortcuts();
             void FindNext();
             void ReplaceAll();
 
-            // Text exactly as the widget holds it (round-trips with SetText).
             std::string GetEditorText() const;
 
             void UpdateDirtyState();

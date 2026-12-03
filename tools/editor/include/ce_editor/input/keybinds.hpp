@@ -33,7 +33,7 @@ namespace CE::Editor::Keybinds {
     },};
 
     constexpr std::array<KeyBindAction, 3> kKeyBindActions{{
-        {
+        { // NOTE: If ce.undo OR ce.redo is renamed you MUST update it in the EditorInstance::OnLogic for it to handle the buffering of inputs
             "ce.undo",
             kUndoBindings,
             [](CE::Editor::EditorInstance& editor) {
@@ -42,7 +42,7 @@ namespace CE::Editor::Keybinds {
                 if (project) project->GetUndoRedoSys().Undo();
             },
         },
-        {
+        { // 
             "ce.redo",
             kRedoBindings,
             [](CE::Editor::EditorInstance& editor) {
