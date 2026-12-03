@@ -20,6 +20,7 @@
 #include "ce_editor/assets/creators/text_file_creator.hpp"
 // UI windows
 #include "ce_editor/ui/proj_fs_browser_win.hpp"
+#include "ce_editor/ui/settings_win.hpp"
 #include "ce_editor/ui/edit/project_manifest_editor.hpp"
 
 #include "ce_common/tracelog.hpp"
@@ -77,6 +78,7 @@ namespace CE::Editor {
     ) : mMainToolBar(*this), mUILayout() {
         mUIWindows.push_back(std::make_unique<UI::ProjectFSBrowser>(*this));
         mUIWindows.push_back(std::make_unique<UI::ProjectManifestEditor>(*this));
+        mUIWindows.push_back(std::make_unique<UI::SettingsWindow>(*this));
 
         this->InitialiseBase(
             debugmode,

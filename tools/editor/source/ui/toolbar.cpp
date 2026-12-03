@@ -87,6 +87,16 @@ namespace CE::Editor::UI {
                         }
                         break;
                     }
+
+                    if (!window->ShowInMainToolbar()) continue;
+
+                    if (window->GetToolbarLocation() == "Edit") {
+                        bool open = window->IsWindowOpen();
+
+                        if (ImGui::MenuItem(window->GetWindowName().c_str(), nullptr, &open)) {
+                            window->SetWindowOpen(open);
+                        }
+                    }
                 }
 
                 ImGui::EndMenu();
