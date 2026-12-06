@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ce_editor/ui/i_window.hpp"
+#include "ce_editor/ui/toolbar.hpp"
 #include "ce_runtime/common/fs/vfs.hpp"
 
 #include <string>
@@ -13,6 +14,14 @@ namespace CE::Editor::UI {
 
         std::string GetWindowName() override {
             return "Project Browser";
+        }
+
+        std::optional<ToolbarEntry> GetToolbarEntry() const override  {
+            return ToolbarEntry {
+                .menu = ToolbarMenu::View,
+                .category = "",
+                .display_name = "Project File Browser",
+            };
         }
 
         void Draw() override;

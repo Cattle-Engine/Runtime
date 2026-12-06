@@ -5,18 +5,26 @@
 
 #include "ce_common/result.hpp"
 #include "ce_editor/ui/i_window.hpp"
+#include "ce_editor/ui/toolbar.hpp"
 
 namespace CE::Editor::UI {
     class SettingsWindow : public IWindow {
         public:
             SettingsWindow(
                 EditorInstance& instance
-            ) : IWindow(instance, true, false) {}
+            ) : IWindow(instance, false) {}
 
             ~SettingsWindow() override = default;
 
+            std::optional<ToolbarEntry> GetToolbarEntry() const override {
+                return ToolbarEntry {
+                    .menu = ToolbarMenu::Edit,
+                    // .category = "Editor",
+                    .display_name = "Editor Settings"
+                };  
+            }
+
             std::string GetWindowName() override { return "Settings"; }
-            const std::string GetToolbarLocation() override { return "Edit"; }
             void Draw() override;
         private:
             enum class SelectedPage {
