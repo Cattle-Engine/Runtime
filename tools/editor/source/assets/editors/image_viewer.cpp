@@ -37,11 +37,18 @@ namespace CE::Editor::Assets {
     void ImageViewer::Close() {
         if (mTexture) {
             mEditorInstance.GetTextureManager().Unload(mTexture);
+            mTexture = {}; // reset to the empty/invalid handle so a second Close() is a no-op
         }
-        mImagePath = "";
+
+        mImagePath.clear();
+        mWindowOpen = false;
     }
 
     void ImageViewer::Draw() {
+        if (!mWindowOpen) {
+            return;
+        }
+
         mEditorInstance.GetUILayout().DockWindow(
             GetWindowName().c_str(),
             UI::DockPosition::Center
@@ -83,7 +90,16 @@ namespace CE::Editor::Assets {
             mShouldResizeToImage = false;
         }
 
-        if (!ImGui::Begin(GetWindowName().c_str(), &mWindowOpen)) {
+        // Use a local flag so the X button raises a close request that the
+        // asset editor manager can act on (it may need to confirm first).
+        bool window_open = true;
+        const bool visible = ImGui::Begin(GetWindowName().c_str(), &window_open);
+
+        if (!window_open) {
+            mCloseRequested = true;
+        }
+
+        if (!visible) {
             ImGui::End();
             return;
         }
