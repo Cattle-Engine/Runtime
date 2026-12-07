@@ -653,7 +653,10 @@ namespace CE::Editor::Assets {
             return;
         }
 
-        if (ImGui::IsWindowAppearing()) {
+        const bool modal_pending =
+            mEditorInstance.GetAssetEditorManager().HasPendingClose();
+
+        if (!modal_pending && ImGui::IsWindowAppearing()) {
             mTextEditor.SetFocus();
         }
 
@@ -686,7 +689,8 @@ namespace CE::Editor::Assets {
             editor_pos.y + editor_size.y
         );
 
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        if (!modal_pending &&
+            ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
             ImGui::IsMouseHoveringRect(editor_pos, editor_end)) {
             mTextEditor.SetFocus();
         }
