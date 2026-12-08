@@ -147,6 +147,52 @@ namespace CE::Renderer {
         RendererBackend backend;
     };
 
+    enum class ShaderStage { Vertex, Fragment };
+
+    enum class TextureFilter { Nearest, Linear };
+
+    enum class TextureWrap {
+        Clamp,         // stretch edge pixels
+        Repeat,        // tile the texture
+        MirroredRepeat, // tile but mirrored each time
+    };
+
+    enum class TextureFlip : uint8_t { None = 0, Horizontal = 1 << 0, Vertical = 1 << 1 };
+
+    struct RenderTexture {
+        void* handle = nullptr;
+        Texture* texture = nullptr;
+        int width = 0;
+        int height = 0;
+        TextureFilter filter = TextureFilter::Linear;
+        TextureWrap wrap = TextureWrap::Clamp;
+        RendererBackend backend = RendererBackend::None;
+
+        [[nodiscard]] Texture* GetTexture() const {
+            return texture;
+        }
+
+        [[nodiscard]] int GetWidth() const {
+            return width;
+        }
+
+        [[nodiscard]] int GetHeight() const {
+            return height;
+        }
+
+        [[nodiscard]] TextureFilter GetFilter() const {
+            return filter;
+        }
+
+        [[nodiscard]] TextureWrap GetWrap() const {
+            return wrap;
+        }
+
+        [[nodiscard]] bool IsValid() const {
+            return texture != nullptr && handle != nullptr;
+        }
+    };
+
     struct Shader {
         void* handle;
         RendererBackend backend;
@@ -187,18 +233,6 @@ namespace CE::Renderer {
         AmbientLight ambient{};
     };
 
-    enum class ShaderStage { Vertex, Fragment };
-
-    enum class TextureFilter { Nearest, Linear };
-
-    enum class TextureWrap {
-        Clamp,         // stretch edge pixels
-        Repeat,        // tile the texture
-        MirroredRepeat, // tile but mirrored each time
-    };
-
-    enum class TextureFlip : uint8_t { None = 0, Horizontal = 1 << 0, Vertical = 1 << 1 };
-
     enum class CameraMode { Mode2D, Mode3D };
 
     constexpr TextureFlip operator|(TextureFlip lhs, TextureFlip rhs) {
@@ -238,6 +272,20 @@ namespace CE::Renderer {
         virtual void BeginMode3D() = 0;
         virtual void EndMode3D() = 0;
 
+        virtual RenderTexture* CreateRenderTexture(
+            int width,
+            int height,
+            TextureFilter filter = TextureFilter::Linear,
+            TextureWrap wrap = TextureWrap::Clamp
+        ) = 0;
+        virtual void DestroyRenderTexture(RenderTexture* renderTexture) = 0;
+        // When 
+        virtual void BeginRenderTarget(RenderTexture* renderTexture) = 0;
+        virtual void EndRenderTarget() = 0;
+        [[nodiscard]] virtual RenderTexture* GetActiveRenderTarget() const {
+            return nullptr;
+        }
+
         virtual void SetClearColour(float r, float g, float b, float a) = 0;
         
         virtual Texture* LoadTex(
@@ -258,8 +306,8 @@ namespace CE::Renderer {
             Texture* texture, 
             float x, float y, 
             float w, float h, 
-            Colour colour, 
-            float rotation,
+            Colour colour = Colour::White, 
+            float rotation = 0.0f,
             TextureFlip flip = TextureFlip::None,
             glm::vec2 scale = glm::vec2{1.0f, 1.0f}
         ) = 0;

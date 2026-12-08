@@ -90,6 +90,20 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         SDL_GPUSampler* repeatSampler = nullptr;
     };
 
+    struct SDLGPURenderTargetData {
+        SDLGPUTexData* texData = nullptr;
+        SDL_GPUTexture* depthTex = nullptr;
+        int width = 0;
+        int height = 0;
+        uint64_t lastClearedFrame = 0;
+    };
+
+    struct RenderTargetStackEntry {
+        RenderTexture* target = nullptr;
+        bool was2DModeActive = false;
+        bool was3DModeActive = false;
+    };
+
     struct SDL_GPU_Renderer_Shader {
         enum class PipelineMode { Mode2D, Mode3D };
 
@@ -135,11 +149,12 @@ namespace CE::Renderer::SDL_GPU_Renderer {
     };
 
     struct DeferredDeleteEntry {
-        SDLGPUTexData* data;
-        int framesUntilDelete;
+        SDLGPUTexData* data = nullptr;
+        SDL_GPUTexture* extraTexture = nullptr;
+        int framesUntilDelete = 0;
 
         bool operator==(const DeferredDeleteEntry& other) const {
-            return data == other.data;
+            return data == other.data && extraTexture == other.extraTexture;
         }
     };
 
@@ -266,8 +281,8 @@ static_assert(sizeof(GPUVertex3D) == 52, "GPUVertex3D stride must be exactly 52 
             Texture* texture, 
             float x, float y, 
             float w, float h, 
-            Colour colour, 
-            float rotation,
+            Colour colour = Colour::White, 
+            float rotation = 0.0f,
             TextureFlip flip = TextureFlip::None,
             glm::vec2 scale = glm::vec2{1.0f, 1.0f}
         ) override;
@@ -360,6 +375,17 @@ static_assert(sizeof(GPUVertex3D) == 52, "GPUVertex3D stride must be exactly 52 
         void BeginMode2D() override;
         void EndMode2D() override;
 
+        RenderTexture* CreateRenderTexture(
+            int width,
+            int height,
+            TextureFilter filter = TextureFilter::Linear,
+            TextureWrap wrap = TextureWrap::Clamp
+        ) override;
+        void DestroyRenderTexture(RenderTexture* renderTexture) override;
+        void BeginRenderTarget(RenderTexture* renderTexture) override;
+        void EndRenderTarget() override;
+        [[nodiscard]] RenderTexture* GetActiveRenderTarget() const override;
+
         void ProcessDeferredDeletions(bool force = false);
 
         TextureUploadBatch* BeginBatchTextureUpload() override;
@@ -383,6 +409,13 @@ static_assert(sizeof(GPUVertex3D) == 52, "GPUVertex3D stride must be exactly 52 
                                                           SDL_GPUShader* fragmentShader, bool isSkybox = false,
                                                           bool isTransparent = false, bool isDoubleSided = false) const;
         bool EnsureDepthTexture(SDL_Window* window);
+        SDL_GPUTexture* EnsureRenderTargetDepthTexture(SDLGPURenderTargetData& rtData);
+        glm::vec2 GetActiveRenderTargetSize() const;
+        void Update2DCameraMatrix();
+        void MapFrameTransferBuffers();
+        void UnmapFrameTransferBuffers();
+        void FlushActiveRenderTargetPass(bool remapTransferBuffers, bool ensureTargetCleared);
+        void CleanupOwnedRenderTextures();
         bool EnsureSkyboxMesh();
         bool EnsureSkyboxCubemap(const CubeMap& skybox);
         void DestroySkyboxCubemap();
@@ -488,6 +521,13 @@ static_assert(sizeof(GPUVertex3D) == 52, "GPUVertex3D stride must be exactly 52 
         bool mSupportsHDR = false;
         SDL_GPUTextureFormat mRenderTextureFormat;
         bool mInited = false;
+        bool mTransferBuffersMapped = false;
+        bool mDefaultTargetClearedThisFrame = false;
+        bool m3DUsedInPass = false;
+        uint64_t mFrameCounter = 0;
+        RenderTexture* mActiveRenderTarget = nullptr;
+        std::vector<RenderTargetStackEntry> mRenderTargetStack;
+        std::unordered_set<RenderTexture*> mOwnedRenderTextures;
     };
 } // namespace CE::Renderer::SDL_GPU_Renderer
 

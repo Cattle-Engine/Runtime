@@ -372,7 +372,7 @@ namespace CE::Renderer::Software {
         return texture;
     }
 
-    bool Software_Renderer::RenderTexture(Texture* texture, float x, float y, float w, float h,
+    bool Software_Renderer::RenderTextureInternal(Texture* texture, float x, float y, float w, float h,
                                           const SDL_FRect* srcRect, Colour colour, float rotation,
                                           SDL_FlipMode flipMode) {
         if (mRenderer == nullptr || texture == nullptr || texture->handle == nullptr) {
@@ -408,8 +408,8 @@ namespace CE::Renderer::Software {
         const SDL_FlipMode flipMode =
             ToSDLFlipMode(HasTextureFlip(flip, TextureFlip::Horizontal), HasTextureFlip(flip, TextureFlip::Vertical));
 
-        if (!RenderTexture(texture, x, y, w, h, nullptr, colour, rotation, flipMode) && texture != GetErrorTexture()) {
-            RenderTexture(GetErrorTexture(), x, y, w, h, nullptr, colour, rotation, flipMode);
+        if (!RenderTextureInternal(texture, x, y, w, h, nullptr, colour, rotation, flipMode) && texture != GetErrorTexture()) {
+            RenderTextureInternal(GetErrorTexture(), x, y, w, h, nullptr, colour, rotation, flipMode);
         }
     }
 
@@ -453,8 +453,8 @@ namespace CE::Renderer::Software {
 
             const SDL_FlipMode flipMode = ToSDLFlipMode(flipX, flipY);
 
-            if (!RenderTexture(tex, x, y, w, h, &srcRect, colour, rotation, flipMode) && tex != GetErrorTexture()) {
-                RenderTexture(GetErrorTexture(), x, y, w, h, nullptr, colour, rotation, flipMode);
+            if (!RenderTextureInternal(tex, x, y, w, h, &srcRect, colour, rotation, flipMode) && tex != GetErrorTexture()) {
+                RenderTextureInternal(GetErrorTexture(), x, y, w, h, nullptr, colour, rotation, flipMode);
             }
             return;
         }

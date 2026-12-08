@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <memory>
+#include "ce_editor/assets/creators/accs_world_creator.hpp"
 #include <imgui.h>
 
 #include "ce_editor/constants.hpp"
@@ -92,6 +93,7 @@ namespace CE::Editor {
         mAssetEditorManger = std::make_unique<Assets::AssetEditorManager>(*this, *mVFS, "/mime/libmagic_mime.mgc");
         mAssetEditorManger->AddMagicDatabase("/mime/tcf.mgc");
         mAssetEditorManger->AddMagicDatabase("/mime/tdf.mgc");
+        mAssetEditorManger->AddMagicDatabase("/mime/accs_wrld.magic.mgc");
         
         mAssetEditorManger->Register<Assets::ImageViewer>("image/*");
         mAssetEditorManger->Register<Assets::TDFEditor>("application/vnd.ce.tdf");
@@ -103,6 +105,7 @@ namespace CE::Editor {
 
         mAssetCreator.Register(std::make_unique<Assets::TDFCreator>(*this));
         mAssetCreator.Register(std::make_unique<Assets::TCFCreator>(*this));
+        mAssetCreator.Register(std::make_unique<Assets::ACCSWorldCreator>(mACCS->world.GetRegistry().GetDepdencies(), *mVFS));
         mAssetCreator.Register(std::make_unique<Assets::TextFileCreator>(*mVFS));
 
         State state(*mVFS, *this);

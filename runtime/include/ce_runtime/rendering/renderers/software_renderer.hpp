@@ -98,6 +98,34 @@ namespace CE::Renderer::Software {
         void ImGuiStartFrame() override;
         void ImGuiEndFrame(SDL_Window* window) override;
 
+        RenderTexture* CreateRenderTexture(
+            int width,
+            int height,
+            TextureFilter filter = TextureFilter::Linear,
+            TextureWrap wrap = TextureWrap::Clamp
+        ) override {
+            (void)width;
+            (void)height;
+            (void)filter;
+            (void)wrap;
+            return nullptr;
+        }
+
+        void DestroyRenderTexture(RenderTexture* renderTexture) override {
+            (void)renderTexture;
+        }
+
+        void BeginRenderTarget(RenderTexture* renderTexture) override {
+            (void)renderTexture;
+        }
+
+        void EndRenderTarget() override {
+        }
+
+        RenderTexture* GetActiveRenderTarget() const override {
+            return nullptr;
+        }
+
       private:
         struct SoftwareTextureData {
             SDL_Texture* texture = nullptr;
@@ -105,7 +133,7 @@ namespace CE::Renderer::Software {
 
         SDL_FPoint ApplyCamera(float x, float y) const;
         bool SetDrawColour(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
-        bool RenderTexture(Texture* texture, float x, float y, float w, float h, const SDL_FRect* srcRect,
+        bool RenderTextureInternal(Texture* texture, float x, float y, float w, float h, const SDL_FRect* srcRect,
                            Colour colour, float rotation, SDL_FlipMode flipMode);
         Texture* CreateTextureFromSurface(SDL_Surface* surface);
         void DestroyTexture(Texture* texture);

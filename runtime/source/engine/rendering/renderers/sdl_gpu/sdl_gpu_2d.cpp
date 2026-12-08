@@ -425,6 +425,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
 
     void SDL_GPU_Renderer::ChangeCameraPos2D(float X, float Y, float zoom) {
         mCamera2D = {X, Y, zoom};
+        Update2DCameraMatrix();
     }
 
     Camera2D* SDL_GPU_Renderer::GetCamera() {

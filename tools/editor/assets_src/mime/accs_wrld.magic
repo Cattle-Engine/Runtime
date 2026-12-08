@@ -1,0 +1,13 @@
+
+# CE ACCS World file
+# Header:
+#   0x00  4 bytes  Magic: "CEWD"
+#   0x04  4 bytes  Format version (little-endian uint32)
+#
+# MIME: application/vnd.ce.accs_world
+
+0       string          CEWD                    CE ACCS world
+!:mime  application/vnd.ce.accs-world
+!:ext   cewrld
+
+>4      lelong          1                       (version 1)

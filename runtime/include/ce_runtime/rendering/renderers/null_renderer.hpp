@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "ce_runtime/rendering/renderer.hpp"
@@ -20,6 +19,34 @@ namespace CE::Renderer {
         int Shutdown(SDL_Window* window) override {
             (void)window;
             return 0;
+        }
+
+        RenderTexture* CreateRenderTexture(
+            int width,
+            int height,
+            TextureFilter filter = TextureFilter::Linear,
+            TextureWrap wrap = TextureWrap::Clamp
+        ) override {
+            (void)width;
+            (void)height;
+            (void)filter;
+            (void)wrap;
+            return nullptr;
+        }
+
+        void DestroyRenderTexture(RenderTexture* renderTexture) override {
+            (void)renderTexture;
+        }
+
+        void BeginRenderTarget(RenderTexture* renderTexture) override {
+            (void)renderTexture;
+        }
+
+        void EndRenderTarget() override {
+        }
+
+        RenderTexture* GetActiveRenderTarget() const override {
+            return nullptr;
         }
 
         void ChangeCameraPos2D(float X, float Y, float zoom) override {

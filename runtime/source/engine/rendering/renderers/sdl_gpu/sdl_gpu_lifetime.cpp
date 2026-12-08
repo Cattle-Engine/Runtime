@@ -398,10 +398,19 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             mErrorTex = nullptr;
         }
 
+        mActiveRenderTarget = nullptr;
+        mRenderTargetStack.clear();
+        mFrameActive = false;
+        mTransferBuffersMapped = false;
+
+        CleanupOwnedRenderTextures();
+        mRenderTexture.Reset();
+
         ProcessDeferredDeletions(true);
         if (mInited) {
             ImGuiShutdown(mDevice);
         }
+        mInited = false;
 
         return 0;
     }

@@ -130,9 +130,10 @@ export int foo_func() {
 - [ ] Move shit out of scripts/ and into tools/
 - [ ] Make an editor
     - [ ] Make a basic ACCS viewer
-    - [ ] Bottom bar thing like in VSCode that you can pull up from the bottom
+    - [ ] Bottom bar thing like in VSCode that you can pull up from the bottom for logs and crap
     - [ ] Angelscript script maker
     - [ ] Intergration with ce_griller >:)
+- [ ] Angelscript bindings for the render texture stuff
 
 - [ ] Make the animated textures thing be able to be used with materials
 - [ ] Bloom

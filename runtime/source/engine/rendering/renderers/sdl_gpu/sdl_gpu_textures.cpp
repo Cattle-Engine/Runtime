@@ -12,16 +12,16 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             SDL_GPUFilter filter,
             SDL_GPUSamplerAddressMode addressMode
         ) {
-            SDL_GPUSamplerCreateInfo sampInfo{};
-            sampInfo.min_filter = filter;
-            sampInfo.mag_filter = filter;
-            sampInfo.address_mode_u = addressMode;
-            sampInfo.address_mode_v = addressMode;
-            sampInfo.address_mode_w = addressMode;
-            sampInfo.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-            sampInfo.min_lod = 0.0f;
-            sampInfo.max_lod = 0.0f;
-            return SDL_CreateGPUSampler(device, &sampInfo);
+            SDL_GPUSamplerCreateInfo samp_info{};
+            samp_info.min_filter = filter;
+            samp_info.mag_filter = filter;
+            samp_info.address_mode_u = addressMode;
+            samp_info.address_mode_v = addressMode;
+            samp_info.address_mode_w = addressMode;
+            samp_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+            samp_info.min_lod = 0.0f;
+            samp_info.max_lod = 0.0f;
+            return SDL_CreateGPUSampler(device, &samp_info);
         }
 
         SDL_GPUFilter ToSDLFilter(TextureFilter filter) {
@@ -202,7 +202,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             return nullptr;
         }
 
-        auto bytesPerPixelFor = [](TextureFormat fmt) -> int {
+        auto bytes_per_pixel_for = [](TextureFormat fmt) -> int {
             switch (fmt) {
             case TextureFormat::RGBA8:
                 return 4;
@@ -215,46 +215,46 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             }
         };
 
-        const int srcBpp = bytesPerPixelFor(format);
-        if (srcBpp == 0) {
+        const int src_bpp = bytes_per_pixel_for(format);
+        if (src_bpp == 0) {
             CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] CreateTextureFromData unsupported format {}", (int)format);
             return nullptr;
         }
 
-        const int srcPitchBytes = (pitch > 0) ? pitch : (width * srcBpp);
-        if (srcPitchBytes < width * srcBpp) {
+        const int src_pitch_bytes = (pitch > 0) ? pitch : (width * src_bpp);
+        if (src_pitch_bytes < width * src_bpp) {
             CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] CreateTextureFromData pitch {} too small for {}x{}x{}",
-                   srcPitchBytes, width, height, srcBpp);
+                   src_pitch_bytes, width, height, src_bpp);
             return nullptr;
         }
-        if ((srcPitchBytes % srcBpp) != 0) {
+        if ((src_pitch_bytes % src_bpp) != 0) {
             CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] CreateTextureFromData pitch {} not divisible by bpp {}",
-                   srcPitchBytes, srcBpp);
+                   src_pitch_bytes, src_bpp);
             return nullptr;
         }
 
-        const Uint32 srcPixelsPerRow = (Uint32)(srcPitchBytes / srcBpp);
+        const Uint32 src_pixels_per_row = (Uint32)(src_pitch_bytes / src_bpp);
 
         std::vector<uint8_t> converted;
-        const uint8_t* uploadPtr = static_cast<const uint8_t*>(pixels);
-        Uint32 uploadPixelsPerRow = srcPixelsPerRow;
-        Uint32 uploadWidth = (Uint32)width;
-        Uint32 uploadHeight = (Uint32)height;
+        const uint8_t* upload_ptr = static_cast<const uint8_t*>(pixels);
+        Uint32 upload_pixels_per_row = src_pixels_per_row;
+        Uint32 upload_width = (Uint32)width;
+        Uint32 upload_height = (Uint32)height;
 
-        SDL_GPUTextureFormat gpuFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        SDL_GPUTextureFormat gpu_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
         if (format != TextureFormat::RGBA8) {
             converted.resize((size_t)width * (size_t)height * 4);
             const uint8_t* src = static_cast<const uint8_t*>(pixels);
 
             for (int row = 0; row < height; ++row) {
-                const uint8_t* srcRow = src + ((size_t)row * (size_t)srcPitchBytes);
-                uint8_t* dstRow = converted.data() + ((size_t)row * (size_t)width * 4);
+                const uint8_t* src_row = src + ((size_t)row * (size_t)src_pitch_bytes);
+                uint8_t* dst_row = converted.data() + ((size_t)row * (size_t)width * 4);
 
                 if (format == TextureFormat::RGB8) {
                     for (int col = 0; col < width; ++col) {
-                        const uint8_t* s = srcRow + ((size_t)col * 3);
-                        uint8_t* d = dstRow + ((size_t)col * 4);
+                        const uint8_t* s = src_row + ((size_t)col * 3);
+                        uint8_t* d = dst_row + ((size_t)col * 4);
                         d[0] = s[0];
                         d[1] = s[1];
                         d[2] = s[2];
@@ -262,8 +262,8 @@ namespace CE::Renderer::SDL_GPU_Renderer {
                     }
                 } else {
                     for (int col = 0; col < width; ++col) {
-                        const uint8_t v = srcRow[col];
-                        uint8_t* d = dstRow + ((size_t)col * 4);
+                        const uint8_t v = src_row[col];
+                        uint8_t* d = dst_row + ((size_t)col * 4);
                         d[0] = v;
                         d[1] = v;
                         d[2] = v;
@@ -272,36 +272,36 @@ namespace CE::Renderer::SDL_GPU_Renderer {
                 }
             }
 
-            uploadPtr = converted.data();
-            uploadPixelsPerRow = (Uint32)width;
+            upload_ptr = converted.data();
+            upload_pixels_per_row = (Uint32)width;
         }
 
-        SDL_GPUTextureCreateInfo texInfo{};
-        texInfo.type = SDL_GPU_TEXTURETYPE_2D;
-        texInfo.format = gpuFormat;
-        texInfo.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        texInfo.width = uploadWidth;
-        texInfo.height = uploadHeight;
-        texInfo.layer_count_or_depth = 1;
-        texInfo.num_levels = 1;
+        SDL_GPUTextureCreateInfo tex_info{};
+        tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+        tex_info.format = gpu_format;
+        tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        tex_info.width = upload_width;
+        tex_info.height = upload_height;
+        tex_info.layer_count_or_depth = 1;
+        tex_info.num_levels = 1;
 
-        SDL_GPUTexture* gpuTex = SDL_CreateGPUTexture(mDevice, &texInfo);
-        if (!gpuTex) {
+        SDL_GPUTexture* gpu_tex = SDL_CreateGPUTexture(mDevice, &tex_info);
+        if (!gpu_tex) {
             CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] SDL_CreateGPUTexture failed: {}", SDL_GetError());
             return nullptr;
         }
 
-        const size_t uploadBytesPerRow = (size_t)uploadPixelsPerRow * 4;
-        const size_t uploadSize = uploadBytesPerRow * (size_t)height;
+        const size_t upload_bytes_per_row = (size_t)upload_pixels_per_row * 4;
+        const size_t upload_size = upload_bytes_per_row * (size_t)height;
 
-        SDL_GPUTransferBufferCreateInfo tbInfo{};
-        tbInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        tbInfo.size = (Uint32)uploadSize;
+        SDL_GPUTransferBufferCreateInfo tb_info{};
+        tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tb_info.size = (Uint32)upload_size;
 
-        SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(mDevice, &tbInfo);
+        SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(mDevice, &tb_info);
         if (!tb) {
             CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] SDL_CreateGPUTransferBuffer failed: {}", SDL_GetError());
-            SDL_ReleaseGPUTexture(mDevice, gpuTex);
+            SDL_ReleaseGPUTexture(mDevice, gpu_tex);
             return nullptr;
         }
 
@@ -309,36 +309,36 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         if (!mapped) {
             CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] SDL_MapGPUTransferBuffer failed: {}", SDL_GetError());
             SDL_ReleaseGPUTransferBuffer(mDevice, tb);
-            SDL_ReleaseGPUTexture(mDevice, gpuTex);
+            SDL_ReleaseGPUTexture(mDevice, gpu_tex);
             return nullptr;
         }
 
-        SDL_memcpy(mapped, uploadPtr, uploadSize);
+        SDL_memcpy(mapped, upload_ptr, upload_size);
         SDL_UnmapGPUTransferBuffer(mDevice, tb);
 
-        SDLTextureUploadBatchData* batchData = batch ? static_cast<SDLTextureUploadBatchData*>(batch->handle) : nullptr;
+        SDLTextureUploadBatchData* batch_data = batch ? static_cast<SDLTextureUploadBatchData*>(batch->handle) : nullptr;
 
-        SDL_GPUCommandBuffer* cmd = batchData ? batchData->cmd : SDL_AcquireGPUCommandBuffer(mDevice);
+        SDL_GPUCommandBuffer* cmd = batch_data ? batch_data->cmd : SDL_AcquireGPUCommandBuffer(mDevice);
 
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
 
         SDL_GPUTextureTransferInfo src{};
         src.transfer_buffer = tb;
         src.offset = 0;
-        src.pixels_per_row = uploadPixelsPerRow;
+        src.pixels_per_row = upload_pixels_per_row;
         src.rows_per_layer = (Uint32)height;
 
         SDL_GPUTextureRegion dst{};
-        dst.texture = gpuTex;
-        dst.w = uploadWidth;
-        dst.h = uploadHeight;
+        dst.texture = gpu_tex;
+        dst.w = upload_width;
+        dst.h = upload_height;
         dst.d = 1;
 
         SDL_UploadToGPUTexture(copy, &src, &dst, false);
         SDL_EndGPUCopyPass(copy);
 
-        if (batchData) {
-            batchData->pendingTBs.push_back(tb);
+        if (batch_data) {
+            batch_data->pendingTBs.push_back(tb);
         } else {
             SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
 
@@ -362,7 +362,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         }
 
         SDLGPUTexData* data = new SDLGPUTexData();
-        data->gpuTex = gpuTex;
+        data->gpuTex = gpu_tex;
         
         data->sampler = CreateSampler(
             mDevice,
@@ -382,7 +382,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
                 SDL_ReleaseGPUSampler(mDevice, data->sampler);
             if (data->repeatSampler)
                 SDL_ReleaseGPUSampler(mDevice, data->repeatSampler);
-            SDL_ReleaseGPUTexture(mDevice, gpuTex);
+            SDL_ReleaseGPUTexture(mDevice, gpu_tex);
             delete data;
             return nullptr;
         }
@@ -398,11 +398,11 @@ namespace CE::Renderer::SDL_GPU_Renderer {
 
 
     TextureUploadBatch* SDL_GPU_Renderer::BeginBatchTextureUpload() {
-        auto* batchData = new SDLTextureUploadBatchData();
-        batchData->cmd = SDL_AcquireGPUCommandBuffer(mDevice);
+        auto* batch_data = new SDLTextureUploadBatchData();
+        batch_data->cmd = SDL_AcquireGPUCommandBuffer(mDevice);
 
         auto* batch = new TextureUploadBatch();
-        batch->handle = batchData;
+        batch->handle = batch_data;
         return batch;
     }
 
@@ -424,26 +424,235 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             return;
         if (texture->handle) {
             auto* data = static_cast<SDLGPUTexData*>(texture->handle);
-            mDeferredDeletes.push_back({data, 3});
+            if (mInited || !mDevice) {
+                mDeferredDeletes.push_back({data, nullptr, 3});
+            } else {
+                if (data->sampler) {
+                    SDL_ReleaseGPUSampler(mDevice, data->sampler);
+                }
+                if (data->repeatSampler && data->repeatSampler != data->sampler) {
+                    SDL_ReleaseGPUSampler(mDevice, data->repeatSampler);
+                }
+                if (data->gpuTex) {
+                    SDL_ReleaseGPUTexture(mDevice, data->gpuTex);
+                }
+                delete data;
+            }
         }
         delete texture;
     }
 
+    RenderTexture* SDL_GPU_Renderer::CreateRenderTexture(
+        int width,
+        int height,
+        TextureFilter filter,
+        TextureWrap wrap
+    ) {
+        if (!mDevice || !mInited) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] CreateRenderTexture called before Init()");
+            return nullptr;
+        }
+
+        if (width <= 0 || height <= 0) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] CreateRenderTexture invalid size {}x{}", width, height);
+            return nullptr;
+        }
+
+        SDL_GPUTextureCreateInfo tex_info{};
+        tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+        tex_info.format = mRenderTextureFormat;
+        tex_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        tex_info.width = static_cast<Uint32>(width);
+        tex_info.height = static_cast<Uint32>(height);
+        tex_info.layer_count_or_depth = 1;
+        tex_info.num_levels = 1;
+        tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+
+        SDL_GPUTexture* gpu_tex = SDL_CreateGPUTexture(mDevice, &tex_info);
+        if (!gpu_tex) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] Failed to create render texture: {}", SDL_GetError());
+            return nullptr;
+        }
+
+        SDLGPURenderTargetData* rt_data = nullptr;
+        SDLGPUTexData* tex_data = new SDLGPUTexData();
+        tex_data->gpuTex = gpu_tex;
+        tex_data->sampler = CreateSampler(mDevice, ToSDLFilter(filter), ToSDLWrap(wrap));
+        tex_data->repeatSampler = CreateSampler(mDevice, ToSDLFilter(filter), SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
+
+        if (!tex_data->sampler || !tex_data->repeatSampler) {
+            if (tex_data->sampler) {
+                SDL_ReleaseGPUSampler(mDevice, tex_data->sampler);
+            }
+            if (tex_data->repeatSampler) {
+                SDL_ReleaseGPUSampler(mDevice, tex_data->repeatSampler);
+            }
+            SDL_ReleaseGPUTexture(mDevice, gpu_tex);
+            delete tex_data;
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] Failed to create render texture samplers: {}", SDL_GetError());
+            return nullptr;
+        }
+
+        // Clear the newly created offscreen texture so sampling it before drawing produces defined contents.
+        SDL_GPUCommandBuffer* clear_cmd = (mFrameActive && mCommandBuffer && !mRenderPass)
+                                             ? mCommandBuffer
+                                             : SDL_AcquireGPUCommandBuffer(mDevice);
+        if (clear_cmd) {
+            SDL_GPUColorTargetInfo clear_target{};
+            clear_target.texture = gpu_tex;
+            clear_target.clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
+            clear_target.load_op = SDL_GPU_LOADOP_CLEAR;
+            clear_target.store_op = SDL_GPU_STOREOP_STORE;
+
+            SDL_GPURenderPass* clear_pass = SDL_BeginGPURenderPass(clear_cmd, &clear_target, 1, nullptr);
+            if (clear_pass) {
+                SDL_EndGPURenderPass(clear_pass);
+            }
+            if (clear_cmd != mCommandBuffer) {
+                SDL_SubmitGPUCommandBuffer(clear_cmd);
+            }
+        }
+
+        auto* texture = new Texture();
+        texture->handle = tex_data;
+        texture->width = width;
+        texture->height = height;
+        texture->format = TextureFormat::RGBA8;
+        texture->backend = mBackend;
+
+        rt_data = new SDLGPURenderTargetData();
+        rt_data->texData = tex_data;
+        rt_data->depthTex = nullptr;
+        rt_data->width = width;
+        rt_data->height = height;
+        rt_data->lastClearedFrame = 0;
+
+        auto* render_texture = new RenderTexture();
+        render_texture->handle = rt_data;
+        render_texture->texture = texture;
+        render_texture->width = width;
+        render_texture->height = height;
+        render_texture->filter = filter;
+        render_texture->wrap = wrap;
+        render_texture->backend = mBackend;
+
+        mOwnedRenderTextures.insert(render_texture);
+        return render_texture;
+    }
+
+    void SDL_GPU_Renderer::DestroyRenderTexture(RenderTexture* renderTexture) {
+        if (!renderTexture) {
+            return;
+        }
+
+        mOwnedRenderTextures.erase(renderTexture);
+
+        if (mActiveRenderTarget == renderTexture) {
+            CE_LOG(LogLevel::Warn, "[SDL_GPU Renderer] Destroying active render target; restoring previous target");
+            mMeshCommands.clear();
+            mPrimitiveBatches.clear();
+            mTexBatches.clear();
+            mVertCount = 0;
+            mIndexCount = 0;
+            mTexVertCount = 0;
+            mTexIndexCount = 0;
+            m3DUsedInPass = false;
+
+            if (!mRenderTargetStack.empty()) {
+                const RenderTargetStackEntry prev = mRenderTargetStack.back();
+                mRenderTargetStack.pop_back();
+                mActiveRenderTarget = (prev.target == renderTexture) ? nullptr : prev.target;
+                m2DModeActive = prev.was2DModeActive;
+                m3DModeActive = prev.was3DModeActive;
+            } else {
+                mActiveRenderTarget = nullptr;
+            }
+            Update2DCameraMatrix();
+        }
+
+        mRenderTargetStack.erase(
+            std::remove_if(mRenderTargetStack.begin(), mRenderTargetStack.end(),
+                           [renderTexture](const RenderTargetStackEntry& entry) {
+                               return entry.target == renderTexture;
+                           }),
+            mRenderTargetStack.end());
+
+        auto* rt_data = static_cast<SDLGPURenderTargetData*>(renderTexture->handle);
+        if (rt_data) {
+            if (rt_data->texData || rt_data->depthTex) {
+                if (mInited && mDevice) {
+                    mDeferredDeletes.push_back({rt_data->texData, rt_data->depthTex, 3});
+                } else if (mDevice) {
+                    if (rt_data->texData) {
+                        if (rt_data->texData->sampler) {
+                            SDL_ReleaseGPUSampler(mDevice, rt_data->texData->sampler);
+                        }
+                        if (rt_data->texData->repeatSampler && rt_data->texData->repeatSampler != rt_data->texData->sampler) {
+                            SDL_ReleaseGPUSampler(mDevice, rt_data->texData->repeatSampler);
+                        }
+                        if (rt_data->texData->gpuTex) {
+                            SDL_ReleaseGPUTexture(mDevice, rt_data->texData->gpuTex);
+                        }
+                        delete rt_data->texData;
+                    }
+                    if (rt_data->depthTex) {
+                        SDL_ReleaseGPUTexture(mDevice, rt_data->depthTex);
+                    }
+                }
+            }
+            delete rt_data;
+        }
+
+        delete renderTexture->texture;
+        delete renderTexture;
+    }
+
+    void SDL_GPU_Renderer::CleanupOwnedRenderTextures() {
+        for (RenderTexture* render_texture : mOwnedRenderTextures) {
+            if (!render_texture) {
+                continue;
+            }
+            auto* rt_data = static_cast<SDLGPURenderTargetData*>(render_texture->handle);
+            if (rt_data && mDevice) {
+                if (rt_data->texData) {
+                    if (rt_data->texData->sampler) {
+                        SDL_ReleaseGPUSampler(mDevice, rt_data->texData->sampler);
+                    }
+                    if (rt_data->texData->repeatSampler && rt_data->texData->repeatSampler != rt_data->texData->sampler) {
+                        SDL_ReleaseGPUSampler(mDevice, rt_data->texData->repeatSampler);
+                    }
+                    if (rt_data->texData->gpuTex) {
+                        SDL_ReleaseGPUTexture(mDevice, rt_data->texData->gpuTex);
+                    }
+                    delete rt_data->texData;
+                    rt_data->texData = nullptr;
+                }
+                if (rt_data->depthTex) {
+                    SDL_ReleaseGPUTexture(mDevice, rt_data->depthTex);
+                    rt_data->depthTex = nullptr;
+                }
+            }
+            if (render_texture->texture) {
+                render_texture->texture->handle = nullptr;
+            }
+        }
+    }
+
     Texture* SDL_GPU_Renderer::GetErrorTexture() {
-        static Texture errorTexture;
+        static Texture error_texture;
 
         static SDLGPUTexData data;
         data.gpuTex = mErrorTex;
         data.sampler = mErrorSampler;
         data.repeatSampler = mErrorSampler;
 
-        errorTexture.handle = &data;
-        errorTexture.width = 8;
-        errorTexture.height = 8;
-        errorTexture.format = TextureFormat::RGBA8;
-        errorTexture.backend = RendererBackend::Vulkan;
+        error_texture.handle = &data;
+        error_texture.width = 8;
+        error_texture.height = 8;
+        error_texture.format = TextureFormat::RGBA8;
+        error_texture.backend = RendererBackend::Vulkan;
 
-        return &errorTexture;
+        return &error_texture;
     }
 
     Texture* SDL_GPU_Renderer::GetWhiteTexture() {
@@ -475,7 +684,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
     void SDL_GPU_Renderer::ProcessDeferredDeletions(bool force) {
         if (mDeferredDeletes.empty())
             return;
-        std::vector<DeferredDeleteEntry> entriesToDelete;
+        std::vector<DeferredDeleteEntry> entries_to_delete;
 
         for (auto& entry : mDeferredDeletes) {
             if (force) {
@@ -485,19 +694,24 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             }
 
             if (entry.framesUntilDelete <= 0) {
-                if (entry.data->sampler)
-                    SDL_ReleaseGPUSampler(mDevice, entry.data->sampler);
-                if (entry.data->repeatSampler && entry.data->repeatSampler != entry.data->sampler) {
-                    SDL_ReleaseGPUSampler(mDevice, entry.data->repeatSampler);
+                if (entry.data) {
+                    if (entry.data->sampler)
+                        SDL_ReleaseGPUSampler(mDevice, entry.data->sampler);
+                    if (entry.data->repeatSampler && entry.data->repeatSampler != entry.data->sampler) {
+                        SDL_ReleaseGPUSampler(mDevice, entry.data->repeatSampler);
+                    }
+                    if (entry.data->gpuTex)
+                        SDL_ReleaseGPUTexture(mDevice, entry.data->gpuTex);
+                    delete entry.data;
                 }
-                if (entry.data->gpuTex)
-                    SDL_ReleaseGPUTexture(mDevice, entry.data->gpuTex);
-                delete entry.data;
-                entriesToDelete.push_back(entry);
+                if (entry.extraTexture) {
+                    SDL_ReleaseGPUTexture(mDevice, entry.extraTexture);
+                }
+                entries_to_delete.push_back(entry);
             }
         }
 
-        for (const auto& entry : entriesToDelete) {
+        for (const auto& entry : entries_to_delete) {
             mDeferredDeletes.erase(std::remove(mDeferredDeletes.begin(), mDeferredDeletes.end(), entry),
                                    mDeferredDeletes.end());
         }

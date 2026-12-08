@@ -108,7 +108,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         SDL_GPUColorTargetDescription colorDesc{};
         // 3D is composited into the same offscreen target as 2D before the
         // final upscale pass.
-        colorDesc.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        colorDesc.format = mRenderTextureFormat;
 
         SDL_GPUColorTargetBlendState blend{};
         blend.enable_blend = true;
@@ -617,6 +617,37 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         return true;
     }
 
+    SDL_GPUTexture* SDL_GPU_Renderer::EnsureRenderTargetDepthTexture(SDLGPURenderTargetData& rtData) {
+        if (!mDevice || mDepthFormat == SDL_GPU_TEXTUREFORMAT_INVALID) {
+            return nullptr;
+        }
+
+        if (rtData.depthTex) {
+            return rtData.depthTex;
+        }
+
+        const int width = std::max(rtData.width, 1);
+        const int height = std::max(rtData.height, 1);
+
+        SDL_GPUTextureCreateInfo depthInfo{};
+        depthInfo.type = SDL_GPU_TEXTURETYPE_2D;
+        depthInfo.format = mDepthFormat;
+        depthInfo.usage = kDepthTextureUsage;
+        depthInfo.width = static_cast<Uint32>(width);
+        depthInfo.height = static_cast<Uint32>(height);
+        depthInfo.layer_count_or_depth = 1;
+        depthInfo.num_levels = 1;
+
+        rtData.depthTex = SDL_CreateGPUTexture(mDevice, &depthInfo);
+        if (!rtData.depthTex) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] Failed to create render target depth texture: {}",
+                   SDL_GetError());
+            return nullptr;
+        }
+
+        return rtData.depthTex;
+    }
+
     glm::mat4 SDL_GPU_Renderer::BuildTransformMatrix(const Transform3D& transform) {
         const glm::mat4 translation = glm::translate(glm::mat4(1.0f), transform.position);
         const glm::mat4 rotation = glm::mat4_cast(ToQuaternion(transform.rotation));
@@ -977,6 +1008,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             command.shader->Dirty = true;
         }
 
+        m3DUsedInPass = true;
         mMeshCommands.push_back(command);
     }
 
@@ -1043,6 +1075,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             command.shader->Dirty = true;
         }
 
+        m3DUsedInPass = true;
         mMeshCommands.push_back(command);
     }
 
@@ -1141,6 +1174,7 @@ namespace CE::Renderer::SDL_GPU_Renderer {
     void SDL_GPU_Renderer::BeginMode3D() {
         m3DModeActive = true;
         m2DModeActive = false;
+        m3DUsedInPass = true;
     }
 
     void SDL_GPU_Renderer::EndMode3D() {
@@ -1157,17 +1191,43 @@ namespace CE::Renderer::SDL_GPU_Renderer {
     }
 
     void SDL_GPU_Renderer::DrawQueuedMeshes() {
-        if (!mCommandBuffer || !mRenderTexture.IsValid()) {
+        if (!mCommandBuffer || !m3DPipeline) {
             return;
         }
 
-        SDL_Window* window = SDL_GetWindowFromID(mWindowID);
-        if (!window || !EnsureDepthTexture(window) || !m3DPipeline || !mDepthTexture) {
-            return;
+        SDL_GPUTexture* targetTexture = nullptr;
+        SDL_GPUTexture* depthTexture = nullptr;
+        int width = 1;
+        int height = 1;
+        bool alreadyCleared = false;
+
+        if (mActiveRenderTarget != nullptr) {
+            auto* rtData = static_cast<SDLGPURenderTargetData*>(mActiveRenderTarget->handle);
+            if (!rtData || !rtData->texData || !rtData->texData->gpuTex) {
+                return;
+            }
+            depthTexture = EnsureRenderTargetDepthTexture(*rtData);
+            if (!depthTexture) {
+                return;
+            }
+            targetTexture = rtData->texData->gpuTex;
+            width = std::max(rtData->width, 1);
+            height = std::max(rtData->height, 1);
+            alreadyCleared = (rtData->lastClearedFrame == mFrameCounter);
+            rtData->lastClearedFrame = mFrameCounter;
+        } else {
+            SDL_Window* window = SDL_GetWindowFromID(mWindowID);
+            if (!window || !mRenderTexture.IsValid() || !EnsureDepthTexture(window) || !mDepthTexture) {
+                return;
+            }
+            targetTexture = mRenderTexture.Get();
+            depthTexture = mDepthTexture;
+            width = std::max(static_cast<int>(pRenderSize.x), 1);
+            height = std::max(static_cast<int>(pRenderSize.y), 1);
+            alreadyCleared = mDefaultTargetClearedThisFrame;
+            mDefaultTargetClearedThisFrame = true;
         }
 
-        const int width = std::max(static_cast<int>(pRenderSize.x), 1);
-        const int height = std::max(static_cast<int>(pRenderSize.y), 1);
         const float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
 
         Camera3DUniformData cameraUniform{};
@@ -1175,13 +1235,13 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         cameraUniform.cameraPosition = glm::vec4(mCamera3DState.position, 1.0f);
 
         SDL_GPUColorTargetInfo colorTargetInfo{};
-        colorTargetInfo.texture = mRenderTexture.Get();
+        colorTargetInfo.texture = targetTexture;
         colorTargetInfo.clear_color = mClearColor;
-        colorTargetInfo.load_op = SDL_GPU_LOADOP_CLEAR;
+        colorTargetInfo.load_op = alreadyCleared ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
         colorTargetInfo.store_op = SDL_GPU_STOREOP_STORE;
 
         SDL_GPUDepthStencilTargetInfo depthTargetInfo{};
-        depthTargetInfo.texture = mDepthTexture;
+        depthTargetInfo.texture = depthTexture;
         depthTargetInfo.clear_depth = 1.0f;
         depthTargetInfo.load_op = SDL_GPU_LOADOP_CLEAR;
         depthTargetInfo.store_op = SDL_GPU_STOREOP_DONT_CARE;
@@ -1194,7 +1254,8 @@ namespace CE::Renderer::SDL_GPU_Renderer {
             return;
         }
 
-        if (HasSkyboxTextures(GetSkyBoxState())) {
+        if (HasSkyboxTextures(GetSkyBoxState()) && !alreadyCleared &&
+            (mActiveRenderTarget == nullptr || m3DUsedInPass)) {
             DrawSkybox(renderPass, mCamera3DState, aspectRatio, width, height);
         }
 
