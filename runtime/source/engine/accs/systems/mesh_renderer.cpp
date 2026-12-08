@@ -5,12 +5,12 @@
 #include "ce_runtime/accs/system.hpp"
 
 namespace CE::ACCS::Systems {
-    void MeshRenderer::Update(float dt, FrameUpdateType type, World& world, ACCS& accs) {
+    void MeshRenderer::Update(float dt, FrameUpdateType type, World& world, Dependencies& dependencies) {
         if (type != FrameUpdateType::Render3D) return;
 
         world.Each<Components::Mesh, Components::Transform>(
-            [&accs](const Components::Mesh& mesh, const Components::Transform& transform) {
-                accs.dependencies.gpu_mesh_manager.DrawMeshHandle(
+            [&dependencies](const Components::Mesh& mesh, const Components::Transform& transform) {
+                dependencies.gpu_mesh_manager.DrawMeshHandle(
                     mesh.mesh, 
                     transform.transform_3d, 
                     mesh.material,

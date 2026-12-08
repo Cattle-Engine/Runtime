@@ -5,7 +5,7 @@
 namespace CE::ACCS::Systems {
     class SpriteRenderer : public ISystem {
         public:
-            void Update(float dt, FrameUpdateType type, World& world, ACCS& accs) override;
+            virtual void Update(float dt, FrameUpdateType type, World& world, Dependencies& dependencies) override;
         private:
             struct Entry {
                 Components::Sprite2D* sprite = nullptr;

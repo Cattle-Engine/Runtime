@@ -14,7 +14,7 @@ namespace CE::ACCS {
 
     class SystemManager {
         public:
-            SystemManager(ACCS& accs) : mACCS(accs) {}
+            SystemManager(Dependencies& deps) : mDepdencies(&deps) {}
 
             template<typename T, typename... Args>
             T& RegisterSystem(FrameUpdateType types, Args&&... args) {
@@ -45,11 +45,19 @@ namespace CE::ACCS {
                     return;
                 }
 
+                if (!mDepdencies) {
+                    throw std::logic_error("SystemManager has no ACCS instance");
+                }
+
                 for (auto& entry : mSystems) {
                     if (HasFlag(entry.types, type)) {
-                        entry.system->Update(dt, type, world, mACCS);
+                        entry.system->Update(dt, type, world, *mDepdencies);
                     }
                 }
+            }
+
+            void SetACCS(Dependencies& accs) {
+                mDepdencies = &accs;
             }
 
         private:
@@ -62,6 +70,6 @@ namespace CE::ACCS {
             };
 
             std::vector<SystemEntry> mSystems;
-            ACCS& mACCS;
+            Dependencies* mDepdencies;
     };
 }

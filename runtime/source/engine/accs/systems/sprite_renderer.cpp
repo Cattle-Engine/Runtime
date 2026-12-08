@@ -8,10 +8,10 @@
 #include "ce_runtime/rendering/renderer.hpp"
 
 namespace CE::ACCS::Systems {
-    void SpriteRenderer::Update([[maybe_unused]] float dt, FrameUpdateType type, World& world, ACCS& accs) {
+    void SpriteRenderer::Update([[maybe_unused]] float dt, FrameUpdateType type, World& world, Dependencies& dependencies){
         if (type != FrameUpdateType::Render2D) return;
 
-        accs.world.Each<Components::Sprite2D, Components::Transform>(
+        world.Each<Components::Sprite2D, Components::Transform>(
             [this](Components::Sprite2D& sprite_2d, Components::Transform& transform) {
                 mEntries.push_back({&sprite_2d, &transform.transform_2d});
             }
@@ -25,7 +25,7 @@ namespace CE::ACCS::Systems {
         );
 
         for (const auto& entry : mEntries) {
-            accs.dependencies.renderer.DrawSprite(
+            dependencies.renderer.DrawSprite(
                 entry.sprite->texture.GetTexture(), 
                 entry.transform->position.x,
                 entry.transform->position.y,

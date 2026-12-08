@@ -23,6 +23,8 @@ namespace CE::ACCS {
     class World {
         public:
             World(Dependencies& deps) : mRegistry(deps) {}
+            World(const World& other, Dependencies& deps)
+                : mRegistry(other.mRegistry, deps) {}
 
             World(const World&) = delete;
             World& operator=(const World&) = delete;

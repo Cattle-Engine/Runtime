@@ -52,6 +52,11 @@ namespace CE::ACCS {
         public:
             ComponentRegistry(Dependencies& deps) : mDepdencies(deps) {}
             
+            ComponentRegistry(const ComponentRegistry& other, Dependencies& deps)
+                : mByName(other.mByName),
+                mByKey(other.mByKey),
+                mDepdencies(deps) {}
+
             // Returns false if the name is empty, or the name or type is
             // already registered.
             template <typename T>

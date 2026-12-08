@@ -2,7 +2,7 @@ CompileFlags:
   CompilationDatabase: build
 
 Hover:
-  ShowAKA: Yes
+  ShowAKA: true
 
 Documentation:
   CommentFormat: Doxygen

@@ -394,7 +394,7 @@ namespace CE::Scripting::Bindings {
                 float dt,
                 ACCS::FrameUpdateType type,
                 ACCS::World&,
-                ACCS::ACCS&) override {
+                ACCS::Dependencies&) override {
                 asIScriptContext* context = mEngine.CreateContext();
 
                 if (!context) {

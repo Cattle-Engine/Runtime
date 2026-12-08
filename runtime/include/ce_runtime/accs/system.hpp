@@ -35,6 +35,6 @@ namespace CE::ACCS {
         public:
             virtual ~ISystem() = default;
 
-            virtual void Update(float dt, FrameUpdateType type, World& world, ACCS& accs) = 0;
+            virtual void Update(float dt, FrameUpdateType type, World& world, Dependencies& dependencies) = 0;
     };
 }
