@@ -278,8 +278,9 @@ namespace CE::Renderer {
             TextureFilter filter = TextureFilter::Linear,
             TextureWrap wrap = TextureWrap::Clamp
         ) = 0;
+        virtual bool ResizeRenderTexture(RenderTexture* renderTexture, int width, int height) = 0;
         virtual void DestroyRenderTexture(RenderTexture* renderTexture) = 0;
-        // When 
+        // When renderTexture is nullptr this means the window
         virtual void BeginRenderTarget(RenderTexture* renderTexture) = 0;
         virtual void EndRenderTarget() = 0;
         [[nodiscard]] virtual RenderTexture* GetActiveRenderTarget() const {
@@ -322,7 +323,6 @@ namespace CE::Renderer {
         ) = 0;
         virtual void UnloadTex(Texture* texture) = 0;
 
-        // TODO: update these to take a Colour, not what ever this is
         virtual void DrawTriangle(
             float x0, float y0, 
             float x1, float y1,

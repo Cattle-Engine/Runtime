@@ -381,6 +381,7 @@ static_assert(sizeof(GPUVertex3D) == 52, "GPUVertex3D stride must be exactly 52 
             TextureFilter filter = TextureFilter::Linear,
             TextureWrap wrap = TextureWrap::Clamp
         ) override;
+        bool ResizeRenderTexture(RenderTexture* renderTexture, int width, int height) override;
         void DestroyRenderTexture(RenderTexture* renderTexture) override;
         void BeginRenderTarget(RenderTexture* renderTexture) override;
         void EndRenderTarget() override;

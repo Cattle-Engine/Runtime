@@ -34,6 +34,13 @@ namespace CE::Renderer {
             return nullptr;
         }
 
+        bool ResizeRenderTexture(RenderTexture* renderTexture, int width, int height) override {
+            (void)renderTexture;
+            (void)width;
+            (void)height;
+            return false;
+        }
+
         void DestroyRenderTexture(RenderTexture* renderTexture) override {
             (void)renderTexture;
         }

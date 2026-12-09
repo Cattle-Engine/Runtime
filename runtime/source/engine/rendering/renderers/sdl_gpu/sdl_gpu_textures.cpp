@@ -540,6 +540,110 @@ namespace CE::Renderer::SDL_GPU_Renderer {
         return render_texture;
     }
 
+    bool SDL_GPU_Renderer::ResizeRenderTexture(RenderTexture* renderTexture, int width, int height) {
+        if (!mDevice || !mInited) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] ResizeRenderTexture called before Init()");
+            return false;
+        }
+
+        if (!renderTexture || !mOwnedRenderTextures.contains(renderTexture) ||
+            renderTexture->backend != mBackend || !renderTexture->IsValid()) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] ResizeRenderTexture called with invalid RenderTexture");
+            return false;
+        }
+
+        auto* rt_data = static_cast<SDLGPURenderTargetData*>(renderTexture->handle);
+        if (!rt_data || !rt_data->texData || !rt_data->texData->gpuTex) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] ResizeRenderTexture called with invalid GPU texture data");
+            return false;
+        }
+
+        if (width <= 0 || height <= 0) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] ResizeRenderTexture invalid size {}x{}", width, height);
+            return false;
+        }
+
+        if (renderTexture->width == width && renderTexture->height == height) {
+            return true;
+        }
+
+        SDL_GPUTextureCreateInfo tex_info{};
+        tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+        tex_info.format = mRenderTextureFormat;
+        tex_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        tex_info.width = static_cast<Uint32>(width);
+        tex_info.height = static_cast<Uint32>(height);
+        tex_info.layer_count_or_depth = 1;
+        tex_info.num_levels = 1;
+        tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+
+        SDL_GPUTexture* gpu_tex = SDL_CreateGPUTexture(mDevice, &tex_info);
+        if (!gpu_tex) {
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] Failed to resize render texture: {}", SDL_GetError());
+            return false;
+        }
+
+        auto* new_tex_data = new SDLGPUTexData();
+        new_tex_data->gpuTex = gpu_tex;
+        new_tex_data->sampler = CreateSampler(mDevice, ToSDLFilter(renderTexture->filter),
+                                               ToSDLWrap(renderTexture->wrap));
+        new_tex_data->repeatSampler = CreateSampler(mDevice, ToSDLFilter(renderTexture->filter),
+                                                     SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
+        if (!new_tex_data->sampler || !new_tex_data->repeatSampler) {
+            if (new_tex_data->sampler) {
+                SDL_ReleaseGPUSampler(mDevice, new_tex_data->sampler);
+            }
+            if (new_tex_data->repeatSampler) {
+                SDL_ReleaseGPUSampler(mDevice, new_tex_data->repeatSampler);
+            }
+            SDL_ReleaseGPUTexture(mDevice, gpu_tex);
+            delete new_tex_data;
+            CE_LOG(LogLevel::Error, "[SDL_GPU Renderer] Failed to create resized render texture samplers: {}",
+                   SDL_GetError());
+            return false;
+        }
+
+        SDL_GPUCommandBuffer* clear_cmd = (mFrameActive && mCommandBuffer && !mRenderPass)
+                                             ? mCommandBuffer
+                                             : SDL_AcquireGPUCommandBuffer(mDevice);
+        if (clear_cmd) {
+            SDL_GPUColorTargetInfo clear_target{};
+            clear_target.texture = gpu_tex;
+            clear_target.clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
+            clear_target.load_op = SDL_GPU_LOADOP_CLEAR;
+            clear_target.store_op = SDL_GPU_STOREOP_STORE;
+
+            SDL_GPURenderPass* clear_pass = SDL_BeginGPURenderPass(clear_cmd, &clear_target, 1, nullptr);
+            if (clear_pass) {
+                SDL_EndGPURenderPass(clear_pass);
+            }
+            if (clear_cmd != mCommandBuffer) {
+                SDL_SubmitGPUCommandBuffer(clear_cmd);
+            }
+        }
+
+        SDLGPUTexData* old_tex_data = rt_data->texData;
+        SDL_GPUTexture* old_depth_tex = rt_data->depthTex;
+        rt_data->texData = new_tex_data;
+        rt_data->depthTex = nullptr;
+        rt_data->width = width;
+        rt_data->height = height;
+        rt_data->lastClearedFrame = 0;
+        renderTexture->texture->handle = new_tex_data;
+        renderTexture->texture->width = width;
+        renderTexture->texture->height = height;
+        renderTexture->width = width;
+        renderTexture->height = height;
+        if (mActiveRenderTarget == renderTexture) {
+            Update2DCameraMatrix();
+        }
+
+        if (old_tex_data || old_depth_tex) {
+            mDeferredDeletes.push_back({old_tex_data, old_depth_tex, 3});
+        }
+        return true;
+    }
+
     void SDL_GPU_Renderer::DestroyRenderTexture(RenderTexture* renderTexture) {
         if (!renderTexture) {
             return;
