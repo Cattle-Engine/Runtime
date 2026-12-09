@@ -59,7 +59,7 @@ namespace CE::ACCS::Components {
                     return false;
                 }
 
-                if (flip > static_cast<uint8_t>(Renderer::TextureFlip::None)) {
+                if (flip > static_cast<uint8_t>(Renderer::TextureFlip::Vertical)) {
                     return false;
                 }
 

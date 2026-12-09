@@ -15,6 +15,7 @@
 #include "ce_editor/assets/editors/tcf_editor.hpp"
 #include "ce_editor/assets/editors/tdf_editor.hpp"
 #include "ce_editor/assets/editors/text_editor.hpp"
+#include "ce_editor/assets/editors/accs_world_editor.hpp"
 
 #include "ce_editor/assets/creators/tdf_creator.hpp"
 #include "ce_editor/assets/creators/tcf_creator.hpp"
@@ -98,6 +99,7 @@ namespace CE::Editor {
         mAssetEditorManger->Register<Assets::ImageViewer>("image/*");
         mAssetEditorManger->Register<Assets::TDFEditor>("application/vnd.ce.tdf");
         mAssetEditorManger->Register<Assets::TCFEditor>("application/vnd.ce.tcf");
+        mAssetEditorManger->Register<Assets::ACCSWorldEditor>("application/vnd.ce.accs-world");
 
         // register the text editor for .txt and text/plain
         mAssetEditorManger->Register<Assets::TextAssetEditor>("text/plain");

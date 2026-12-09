@@ -9,12 +9,15 @@
 namespace CE::Editor::Assets { 
     class ACCSWorldEditor : public IAssetEditor {
         public:
+            using IAssetEditor::IAssetEditor;
+
             void Open(std::string_view vfs_path) override;
             void Close() override;
             void Save() override;
 
             void Draw() override;
             std::string GetWindowName() override;
+            bool HasUnsavedChanges() const override { return mDirty; }
         private:
             void DrawWorldToWindow();
 
@@ -23,6 +26,10 @@ namespace CE::Editor::Assets {
             bool mOpen = false;
             std::string mDataPath;
             bool mDirty = false;
+
+            ACCS::ActorHandle mSelectedActor{};
+            std::string mTexturePathBuffer;
+            std::string mNewTag;
 
             std::unique_ptr<ACCS::World> mWorld;
             std::unique_ptr<ACCS::SystemManager> mSystems;
