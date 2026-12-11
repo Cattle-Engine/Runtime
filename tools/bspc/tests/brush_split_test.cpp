@@ -1,14 +1,18 @@
 #include "ce_bspc/geometry/brush.hpp"
+#include "ce_bspc/bsp/bsp_tree.hpp"
 
 #include <glm/gtc/constants.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <vector>
 
 namespace {
+    using namespace CE;
     using namespace CE::BSPC;
 
     void Require(bool condition, const char* message) {
@@ -82,6 +86,74 @@ namespace {
         }
 
         return glm::vec3(0.0f);
+    }
+
+    Brush CreateBox(
+        const glm::vec3& minimum,
+        const glm::vec3& maximum,
+        uint32_t contents = 1
+    ) {
+        Brush brush;
+        brush.contents = contents;
+        brush.sides = {
+            {{{ 1.0f, 0.0f, 0.0f}, maximum.x}, "", false, true},
+            {{{-1.0f, 0.0f, 0.0f}, -minimum.x}, "", false, true},
+            {{{ 0.0f, 1.0f, 0.0f}, maximum.y}, "", false, true},
+            {{{ 0.0f,-1.0f, 0.0f}, -minimum.y}, "", false, true},
+            {{{ 0.0f, 0.0f, 1.0f}, maximum.z}, "", false, true},
+            {{{ 0.0f, 0.0f,-1.0f}, -minimum.z}, "", false, true},
+        };
+        return brush;
+    }
+
+    uint32_t WalkLeafContents(
+        const BspTree& tree,
+        const glm::vec3& point,
+        float epsilon
+    ) {
+        int32_t node_index = 0;
+
+        while (node_index != -1) {
+            const BspNode& node = tree.nodes[node_index];
+
+            if (node.plane_index == -1) {
+                return GetLeafContents(node);
+            }
+
+            Plane plane = tree.planes[node.plane_index / 2];
+
+            if ((node.plane_index & 1) != 0) {
+                plane.normal = -plane.normal;
+                plane.distance = -plane.distance;
+            }
+
+            node_index = plane.SignedDistance(point) > epsilon
+                ? node.children[0]
+                : node.children[1];
+        }
+
+        return 0;
+    }
+
+    uint32_t MaxTreeDepth(
+        const BspTree& tree,
+        int32_t node_index,
+        uint32_t depth
+    ) {
+        if (node_index == -1) {
+            return depth;
+        }
+
+        const BspNode& node = tree.nodes[node_index];
+
+        if (node.plane_index == -1) {
+            return depth;
+        }
+
+        return std::max(
+            MaxTreeDepth(tree, node.children[0], depth + 1),
+            MaxTreeDepth(tree, node.children[1], depth + 1)
+        );
     }
 }
 
@@ -182,6 +254,367 @@ int main() {
         Require(result.Value().back.has_value(), "edge touch should retain negative side");
     }
 
-    std::cout << "All brush split tests passed.\n";
+    {
+        constexpr float epsilon = 0.01f;
+        const Brush cube = CreateBox(glm::vec3(-5.0f), glm::vec3(5.0f), 1);
+        Result<BspTree> result = BuildBspTree({cube}, epsilon);
+        Require(result.HasValue(), "single cube BSP build should succeed");
+        const BspTree& tree = result.Value();
+
+        uint32_t solid_leaves = 0;
+        for (const BspNode& node : tree.nodes) {
+            if (node.plane_index != -1) continue;
+            if (GetLeafContents(node) != 0) ++solid_leaves;
+            for (const Brush& brush : node.brushes) {
+                Require(!ValidateBrush(brush, epsilon).HasError(), "leaf brush should validate");
+            }
+        }
+        Require(solid_leaves == 1, "single cube should produce exactly one solid leaf");
+    }
+
+    {
+        constexpr float epsilon = 0.01f;
+        const Brush first = CreateBox(glm::vec3(-5.0f), glm::vec3(5.0f), 1);
+        const Brush second = CreateBox(glm::vec3(-2.0f), glm::vec3(8.0f), 2);
+        Result<BspTree> result = BuildBspTree({first, second}, epsilon);
+        Require(result.HasValue(), "overlapping cube BSP build should succeed");
+        const BspTree& tree = result.Value();
+
+        for (uint32_t sample = 0; sample < 1000; ++sample) {
+            const float x = -8.0f + static_cast<float>(sample % 10) * 1.7f;
+            const float y = -8.0f + static_cast<float>((sample / 10) % 10) * 1.7f;
+            const float z = -8.0f + static_cast<float>((sample / 100) % 10) * 1.7f;
+            const glm::vec3 point(x, y, z);
+            const bool original_inside = IsPointInsideBrush(first, point, epsilon) ||
+                IsPointInsideBrush(second, point, epsilon);
+            const bool leaf_inside = WalkLeafContents(tree, point, epsilon) != 0;
+            if (original_inside != leaf_inside) {
+                int32_t diagnostic_node = 0;
+                for (;;) {
+                    const BspNode& diagnostic = tree.nodes[diagnostic_node];
+                    if (diagnostic.plane_index == -1) {
+                        std::cerr << " leaf_brushes=" << diagnostic.brushes.size();
+                        break;
+                    }
+                    Plane diagnostic_plane = tree.planes[diagnostic.plane_index / 2];
+                    if ((diagnostic.plane_index & 1) != 0) {
+                        diagnostic_plane.normal = -diagnostic_plane.normal;
+                        diagnostic_plane.distance = -diagnostic_plane.distance;
+                    }
+                    diagnostic_node = diagnostic_plane.SignedDistance(point) > epsilon
+                        ? diagnostic.children[0]
+                        : diagnostic.children[1];
+                }
+                std::cerr << "Mismatch at " << point.x << ',' << point.y << ','
+                    << point.z << " original=" << original_inside
+                    << " leaf=" << leaf_inside << '\n';
+            }
+            Require(original_inside == leaf_inside,
+                "leaf contents should match original brush union");
+        }
+
+        for (const BspNode& node : tree.nodes) {
+            if (node.plane_index != -1) continue;
+            for (const Brush& brush : node.brushes) {
+                Require(!ValidateBrush(brush, epsilon).HasError(),
+                    "overlap leaf brush should validate");
+            }
+        }
+    }
+
+    {
+        constexpr float epsilon = 0.01f;
+        const Brush cube = CreateBox(glm::vec3(-5.0f), glm::vec3(5.0f), 1);
+        const Plane plane{{1.0f, 0.0f, 0.0f}, 0.0f};
+        Result<BrushSplit> split = SplitBrush(cube, plane, epsilon);
+        Require(split.HasValue(), "spanning split should succeed");
+        Require(split.Value().front.has_value() && split.Value().back.has_value(),
+            "spanning split needs both pieces");
+
+        const float original_volume = BrushVolume(cube);
+        const float front_volume = BrushVolume(*split.Value().front);
+        const float back_volume = BrushVolume(*split.Value().back);
+        Require(std::abs(front_volume + back_volume - original_volume) <= 0.1f,
+            "split volumes should sum to the original volume");
+    }
+
+    {
+        constexpr float epsilon = 0.01f;
+        const Brush cube = CreateBox(glm::vec3(-5.0f), glm::vec3(5.0f), 1);
+        const Plane on_face{{1.0f, 0.0f, 0.0f}, -5.0f};
+        const BrushClass classification = ClassifyBrush(cube, on_face, epsilon);
+        Require(classification == BrushClass::Front || classification == BrushClass::Back,
+            "brush face on splitter plane must not be OnPlane");
+    }
+
+    {
+        constexpr float epsilon = 0.01f;
+        std::mt19937 random(0xC0FFEEu);
+        std::uniform_real_distribution<float> coordinate(-20.0f, 20.0f);
+        std::uniform_real_distribution<float> size(0.5f, 4.0f);
+
+        std::vector<Brush> brushes;
+        for (uint32_t i = 0; i < 50; ++i) {
+            const float cx = coordinate(random);
+            const float cy = coordinate(random);
+            const float cz = coordinate(random);
+            const float sx = size(random);
+            const float sy = size(random);
+            const float sz = size(random);
+            brushes.push_back(CreateBox(
+                glm::vec3(cx - sx, cy - sy, cz - sz),
+                glm::vec3(cx + sx, cy + sy, cz + sz),
+                1u
+            ));
+        }
+
+        const std::vector<Brush> original_brushes = brushes;
+        Result<BspTree> result = BuildBspTree(std::move(brushes), epsilon);
+        Require(result.HasValue(), "randomized BSP build should terminate");
+        const BspTree& tree = result.Value();
+        Require(MaxTreeDepth(tree, 0, 0) <= tree.planes.size(),
+            "BSP depth must not exceed distinct plane count");
+
+        for (uint32_t sample = 0; sample < 200; ++sample) {
+            const glm::vec3 point(
+                coordinate(random),
+                coordinate(random),
+                coordinate(random)
+            );
+
+            bool original_inside = false;
+            for (const Brush& brush : original_brushes) {
+                if (IsPointInsideBrush(brush, point, epsilon)) {
+                    original_inside = true;
+                    break;
+                }
+            }
+
+            const bool leaf_inside = WalkLeafContents(tree, point, epsilon) != 0;
+            Require(original_inside == leaf_inside,
+                "random point contents should match the original brush union");
+        }
+    }
+
+    // ---- Tests added with the correctness / performance pass ----
+
+    {
+        // Plane::Normalize must not move a near-axial plane when it snaps.
+        Plane tilted{{1.0f, 0.002f, 0.0f}, 1000.0f};
+        const glm::vec3 point_on_plane = glm::vec3(1000.0f, 0.0f, 0.0f) /
+            glm::length(glm::vec3(1.0f, 0.002f, 0.0f)) *
+            1.0f;
+        (void)point_on_plane;
+        const glm::vec3 anchor = glm::normalize(glm::vec3(1.0f, 0.002f, 0.0f)) *
+            (1000.0f / glm::length(glm::vec3(1.0f, 0.002f, 0.0f)));
+        tilted.Normalize();
+        Require(tilted.normal == glm::vec3(1.0f, 0.0f, 0.0f), "near-axial normal should snap");
+        Require(std::abs(tilted.SignedDistance(anchor)) <= 0.001f,
+            "snapping must keep the plane through its original anchor point");
+
+        Plane moved{{0.0f, 1.0f, 0.0f}, 2.0f};
+        moved.Translate(glm::vec3(0.0f, 3.0f, 0.0f));
+        Require(std::abs(moved.distance - 5.0f) <= 1e-6f, "Translate should shift distance");
+    }
+
+    {
+        // Windings: every cube face is a 4-point outward-facing quad.
+        for (uint32_t i = 0; i < 6; ++i) {
+            const Winding w = GenerateBrushSideWinding(cube, i, 0.0001f);
+            Require(w.Size() == 4, "cube face should have four vertices");
+            glm::vec3 area(0.0f);
+            for (uint32_t j = 0; j < w.Size(); ++j) {
+                area += glm::cross(w.points[j], w.points[(j + 1) % w.Size()]);
+            }
+            Require(glm::dot(area, cube.sides[i].plane.normal) > 0.0f,
+                "winding must face outward");
+        }
+
+        // An open brush (no cap) must not produce huge faces.
+        Brush open = CreateCube();
+        open.sides.pop_back();
+        Require(GenerateBrushSideWinding(open, 0, 0.0001f).Empty(),
+            "open side must not produce a winding");
+    }
+
+    {
+        // A wedge with a slanted face splits and conserves volume.
+        Brush wedge;
+        wedge.contents = 1;
+        const float inv = 0.70710678f;
+        wedge.sides = {
+            {{{ 1.0f, 0.0f, 0.0f}, 4.0f}, "", false, true},
+            {{{-1.0f, 0.0f, 0.0f}, 4.0f}, "", false, true},
+            {{{ 0.0f, 0.0f, 1.0f}, 4.0f}, "", false, true},
+            {{{ 0.0f, 0.0f,-1.0f}, 4.0f}, "", false, true},
+            {{{ 0.0f,-1.0f, 0.0f}, 8.0f}, "", false, true},
+            {{{ 0.0f, inv, inv}, 0.0f}, "", false, true},
+        };
+        Require(!ValidateBrush(wedge, 0.01f).HasError(), "wedge should validate");
+
+        const float original = BrushVolume(wedge);
+        Require(original > 1.0f, "wedge should have volume");
+
+        const Plane planes[] = {
+            Plane{{1.0f, 0.0f, 0.0f}, 1.0f},
+            Plane{{0.0f, 1.0f, 0.0f}, -3.0f},
+            Plane{{0.6f, 0.0f, 0.8f}, 0.5f},
+        };
+        for (const Plane& plane : planes) {
+            const auto split = SplitBrush(wedge, plane, 0.01f);
+            Require(split.HasValue(), "wedge split should succeed");
+            float sum = 0.0f;
+            if (split.Value().front) sum += BrushVolume(*split.Value().front);
+            if (split.Value().back) sum += BrushVolume(*split.Value().back);
+            Require(std::abs(sum - original) <= 0.05f, "wedge split must conserve volume");
+        }
+    }
+
+    {
+        // OnPlane / far-away classification.
+        constexpr float epsilon = 0.01f;
+        const Brush far_cube = CreateBox(glm::vec3(100.0f), glm::vec3(101.0f), 1);
+        Require(ClassifyBrush(far_cube, Plane{{1.0f, 0.0f, 0.0f}, 0.0f}, epsilon) == BrushClass::Front,
+            "far brush must classify by position");
+        Require(ClassifyBrush(far_cube, Plane{{1.0f, 0.0f, 0.0f}, 500.0f}, epsilon) == BrushClass::Back,
+            "far brush behind plane must be Back");
+        // Bounds fast path and exact path must agree.
+        std::mt19937 rng(7);
+        std::uniform_real_distribution<float> dist(-3.0f, 3.0f);
+        for (int i = 0; i < 500; ++i) {
+            Plane p{glm::normalize(glm::vec3(dist(rng), dist(rng), dist(rng) + 0.1f)), dist(rng)};
+            const BrushGeometry g = ComputeBrushGeometry(cube, 0.0001f);
+            bool front = false, back = false;
+            for (const glm::vec3& v : g.vertices) {
+                const float d = p.SignedDistance(v);
+                front |= d > epsilon;
+                back |= d < -epsilon;
+            }
+            const BrushClass expected = front && back ? BrushClass::Spanning
+                : front ? BrushClass::Front
+                : back ? BrushClass::Back : BrushClass::OnPlane;
+            Require(ClassifyBrush(g, p, epsilon) == expected,
+                "bounds fast path must match exact classification");
+        }
+    }
+
+    {
+        // Nothing may be lost: a thin slab lying on a splitter plane must
+        // survive in the tree (it used to be dropped as OnPlane).
+        constexpr float epsilon = 0.01f;
+        const Brush big = CreateBox(glm::vec3(-5.0f), glm::vec3(5.0f), 1);
+        const Brush slab = CreateBox(glm::vec3(-20.0f, -20.0f, 7.995f),
+            glm::vec3(20.0f, 20.0f, 8.005f), 2);
+        Result<BspTree> result = BuildBspTree({big, slab}, epsilon);
+        Require(result.HasValue(), "slab build should succeed");
+        const BspTree& tree = result.Value();
+        Require(WalkLeafContents(tree, glm::vec3(0.0f, 0.0f, 8.0f), epsilon) == 2,
+            "thin slab must remain solid");
+        Require(WalkLeafContents(tree, glm::vec3(0.0f, 0.0f, 0.0f), epsilon) == 1,
+            "big cube must remain solid");
+        Require(WalkLeafContents(tree, glm::vec3(0.0f, 0.0f, 12.0f), epsilon) == 0,
+            "empty space must remain empty");
+        Require(tree.stats.degenerate_brushes_dropped == 0, "no brush should be dropped");
+    }
+
+    {
+        // Detail brushes land in every leaf region they overlap.
+        constexpr float epsilon = 0.01f;
+        const Brush a = CreateBox(glm::vec3(-10.0f, -10.0f, -10.0f), glm::vec3(-2.0f, 10.0f, 10.0f), 1);
+        const Brush b = CreateBox(glm::vec3(2.0f, -10.0f, -10.0f), glm::vec3(10.0f, 10.0f, 10.0f), 1);
+        Brush detail = CreateBox(glm::vec3(-4.0f, -1.0f, -1.0f), glm::vec3(4.0f, 1.0f, 1.0f), 4);
+        detail.detail = true;
+        Result<BspTree> result = BuildBspTree({a, b, detail}, epsilon);
+        Require(result.HasValue(), "detail build should succeed");
+        const BspTree& tree = result.Value();
+        Require(WalkLeafContents(tree, glm::vec3(0.0f, 0.0f, 0.0f), epsilon) == 4,
+            "detail brush must be present in the gap");
+        Require(WalkLeafContents(tree, glm::vec3(-3.5f, 0.0f, 0.0f), epsilon) != 0,
+            "detail brush overlapping a structural leaf must be present");
+        // Detail brushes never split the tree, so leaf contents are coarse;
+        // only leaves they don't touch are guaranteed empty.
+        Require(WalkLeafContents(tree, glm::vec3(0.0f, 15.0f, 0.0f), epsilon) == 0,
+            "space beyond every brush must be empty");
+    }
+
+    {
+        // Random brushes with rotated (non-axial) bounding planes.
+        constexpr float epsilon = 0.01f;
+        std::mt19937 random(1234u);
+        std::uniform_real_distribution<float> pos(-8.0f, 8.0f);
+        std::uniform_real_distribution<float> angle(0.2f, 1.2f);
+        std::vector<Brush> brushes;
+        for (int i = 0; i < 12; ++i) {
+            Brush box = CreateBox(glm::vec3(-2.0f), glm::vec3(2.0f), 1);
+            const float a = angle(random);
+            const glm::vec3 axis = glm::normalize(glm::vec3(0.3f, 1.0f, 0.2f));
+            const glm::quat q = glm::angleAxis(a, axis);
+            const glm::vec3 offset(pos(random), pos(random), pos(random));
+            for (BrushSide& side : box.sides) {
+                side.plane.Rotate(q);
+                side.plane.Translate(offset);
+            }
+            brushes.push_back(box);
+        }
+        for (const Brush& b : brushes) {
+            Require(!ValidateBrush(b, epsilon).HasError(), "rotated brush should validate");
+        }
+        Result<BspTree> result = BuildBspTree(brushes, epsilon);
+        Require(result.HasValue(), "rotated BSP build should succeed");
+        const BspTree& tree = result.Value();
+        Require(tree.stats.degenerate_brushes_dropped == 0, "rotated build must drop nothing");
+
+        std::uniform_real_distribution<float> sample(-12.0f, 12.0f);
+        for (int i = 0; i < 2000; ++i) {
+            const glm::vec3 point(sample(random), sample(random), sample(random));
+            bool inside = false;
+            bool near_surface = false;
+            for (const Brush& b : brushes) {
+                inside |= IsPointInsideBrush(b, point, epsilon);
+                // Skip points within a few epsilon of any face; tolerance bands
+                // legitimately disagree there.
+                bool in_wide = IsPointInsideBrush(b, point, epsilon * 6.0f);
+                bool in_narrow = IsPointInsideBrush(b, point, -epsilon * 6.0f);
+                near_surface |= in_wide && !in_narrow;
+            }
+            if (near_surface) continue;
+            Require(inside == (WalkLeafContents(tree, point, epsilon) != 0),
+                "rotated BSP contents must match the brush union");
+        }
+    }
+
+    {
+        const std::vector<uint32_t> priority = {8u, 2u, 1u};
+        Require(ResolveContents(3u, priority) == 2u, "highest priority flag should win");
+        Require(ResolveContents(16u, priority) == 16u, "unlisted contents pass through");
+    }
+
+    {
+        // Timing printout (not asserted) for a bigger map.
+        constexpr float epsilon = 0.01f;
+        std::mt19937 random(99u);
+        std::uniform_real_distribution<float> coordinate(-60.0f, 60.0f);
+        std::uniform_real_distribution<float> size(1.0f, 5.0f);
+        std::vector<Brush> brushes;
+        for (uint32_t i = 0; i < 400; ++i) {
+            const float cx = coordinate(random);
+            const float cy = coordinate(random);
+            const float cz = coordinate(random);
+            const float s = size(random);
+            brushes.push_back(CreateBox(
+                glm::vec3(cx - s, cy - s, cz - s),
+                glm::vec3(cx + s, cy + s, cz + s), 1u));
+        }
+        const auto start = std::chrono::steady_clock::now();
+        Result<BspTree> result = BuildBspTree(brushes, epsilon);
+        const auto elapsed = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        Require(result.HasValue(), "400 brush build should succeed");
+        std::cout << "400-brush build: " << elapsed << " ms, "
+                  << result.Value().nodes.size() << " nodes, "
+                  << "split_failures=" << result.Value().stats.split_failures << '\n';
+    }
+
+    std::cout << "All brush split and BSP tests passed.\n";
     return 0;
 }

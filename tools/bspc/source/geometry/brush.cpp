@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace CE::BSPC {
     bool IsPointInsideBrush(
@@ -19,6 +20,130 @@ namespace CE::BSPC {
         return true;
     }
 
+    namespace {
+        using dvec3 = glm::dvec3;
+
+        // Size of the starting polygon for face generation. Windings that touch
+        // this boundary belong to an unbounded (open) brush and are rejected.
+        constexpr double kWorldExtent = 1.0e6;
+
+        // Clips a polygon against the half-space dot(n, p) - d <= epsilon.
+        // Points within epsilon of the plane are kept unchanged, matching the
+        // tolerance of IsPointInsideBrush.
+        std::vector<dvec3> ClipPolygon(
+            const std::vector<dvec3>& polygon,
+            const dvec3& normal,
+            double distance,
+            double epsilon
+        ) {
+            const size_t count = polygon.size();
+            std::vector<double> dists(count);
+            bool any_outside = false;
+            bool any_inside = false;
+
+            for (size_t i = 0; i < count; ++i) {
+                dists[i] = glm::dot(normal, polygon[i]) - distance;
+
+                if (dists[i] > epsilon) {
+                    any_outside = true;
+                } else {
+                    any_inside = true;
+                }
+            }
+
+            if (!any_outside) {
+                return polygon;
+            }
+
+            if (!any_inside) {
+                return {};
+            }
+
+            std::vector<dvec3> result;
+            result.reserve(count + 2);
+
+            for (size_t i = 0; i < count; ++i) {
+                const size_t next = (i + 1) % count;
+                const double dc = dists[i];
+                const double dn = dists[next];
+
+                if (dc <= epsilon) {
+                    result.push_back(polygon[i]);
+                }
+
+                const bool crossing =
+                    (dc > epsilon && dn < -epsilon) ||
+                    (dc < -epsilon && dn > epsilon);
+
+                if (crossing) {
+                    const double t = dc / (dc - dn);
+                    result.push_back(polygon[i] + (polygon[next] - polygon[i]) * t);
+                }
+            }
+
+            return result;
+        }
+
+        float SignedPolyhedronVolume(const std::vector<Winding>& windings) {
+            float signed_volume = 0.0f;
+
+            for (const Winding& winding : windings) {
+                if (winding.points.size() < 3) {
+                    continue;
+                }
+
+                const glm::vec3& origin = winding.points[0];
+
+                for (uint32_t j = 1; j + 1 < winding.points.size(); ++j) {
+                    signed_volume += glm::dot(
+                        origin,
+                        glm::cross(winding.points[j], winding.points[j + 1])
+                    ) / 6.0f;
+                }
+            }
+
+            return signed_volume;
+        }
+
+        // Fills vertices, bounds and volume from already generated windings.
+        void FinalizeGeometry(BrushGeometry& geometry) {
+            geometry.vertices.clear();
+            geometry.mins = glm::vec3(std::numeric_limits<float>::max());
+            geometry.maxs = glm::vec3(std::numeric_limits<float>::lowest());
+
+            for (const Winding& winding : geometry.windings) {
+                for (const glm::vec3& point : winding.points) {
+                    bool duplicate = false;
+
+                    for (const glm::vec3& existing : geometry.vertices) {
+                        if (glm::length(existing - point) <= kVertexDedupeEpsilon) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+
+                    if (!duplicate) {
+                        geometry.vertices.push_back(point);
+                        geometry.mins = glm::min(geometry.mins, point);
+                        geometry.maxs = glm::max(geometry.maxs, point);
+                    }
+                }
+            }
+
+            if (geometry.vertices.empty()) {
+                geometry.mins = glm::vec3(0.0f);
+                geometry.maxs = glm::vec3(0.0f);
+            }
+
+            geometry.volume = std::abs(SignedPolyhedronVolume(geometry.windings));
+        }
+    }
+
+    // Builds the face polygon for one side by clipping a huge quad on the
+    // side's plane against every other side. This is O(sides) per side instead
+    // of the O(sides^3) plane-triple enumeration it replaces, and it runs in
+    // double precision so the huge starting quad costs no accuracy. The result
+    // is wound counter-clockwise around the side's normal.
     Winding GenerateBrushSideWinding(
         const Brush& brush,
         uint32_t side_index,
@@ -30,139 +155,190 @@ namespace CE::BSPC {
             return winding;
         }
 
-        const Plane& plane = brush.sides[side_index].plane;
+        const Plane& side_plane = brush.sides[side_index].plane;
 
-        // Generate candidate vertices from plane intersections.
-        for (uint32_t i = 0; i < brush.sides.size(); ++i) {
+        dvec3 normal(side_plane.normal);
+        const double length = glm::length(normal);
+
+        if (!(length > 1e-12) || !std::isfinite(length) ||
+            !std::isfinite(side_plane.distance)) {
+            return winding;
+        }
+
+        normal /= length;
+        const double distance = static_cast<double>(side_plane.distance) / length;
+        const double eps = static_cast<double>(epsilon);
+
+        const dvec3 reference = std::abs(normal.x) < 0.9
+            ? dvec3(1.0, 0.0, 0.0)
+            : dvec3(0.0, 1.0, 0.0);
+        const dvec3 axis_u = glm::normalize(glm::cross(reference, normal));
+        const dvec3 axis_v = glm::cross(normal, axis_u);
+        const dvec3 center = normal * distance;
+
+        std::vector<dvec3> polygon = {
+            center - axis_u * kWorldExtent - axis_v * kWorldExtent,
+            center + axis_u * kWorldExtent - axis_v * kWorldExtent,
+            center + axis_u * kWorldExtent + axis_v * kWorldExtent,
+            center - axis_u * kWorldExtent + axis_v * kWorldExtent,
+        };
+
+        for (uint32_t i = 0; i < brush.sides.size() && !polygon.empty(); ++i) {
             if (i == side_index) {
                 continue;
             }
 
-            for (uint32_t j = i + 1; j < brush.sides.size(); ++j) {
-                if (j == side_index) {
-                    continue;
-                }
+            dvec3 other_normal(brush.sides[i].plane.normal);
+            const double other_length = glm::length(other_normal);
 
-                auto intersection = IntersectPlanes(
-                    plane,
-                    brush.sides[i].plane,
-                    brush.sides[j].plane,
-                    epsilon
-                );
-
-                if (!intersection.has_value()) {
-                    continue;
-                }
-
-                const glm::vec3& point = intersection.value();
-
-                if (!IsPointInsideBrush(brush, point, epsilon)) {
-                    continue;
-                }
-
-                // Avoid duplicate vertices.
-                bool duplicate = false;
-
-                for (const glm::vec3& existing : winding.points) {
-                    if (glm::length(existing - point) <= epsilon) {
-                        duplicate = true;
-                        break;
-                    }
-                }
-
-                if (!duplicate) {
-                    winding.points.push_back(point);
-                }
+            if (!(other_length > 1e-12) || !std::isfinite(other_length) ||
+                !std::isfinite(brush.sides[i].plane.distance)) {
+                return winding;
             }
+
+            other_normal /= other_length;
+
+            polygon = ClipPolygon(
+                polygon,
+                other_normal,
+                static_cast<double>(brush.sides[i].plane.distance) / other_length,
+                eps
+            );
         }
 
-        if (winding.points.size() < 3) {
-            winding.Clear();
+        if (polygon.size() < 3) {
             return winding;
         }
 
-        // Calculate the polygon center.
-        glm::vec3 center(0.0f);
+        // Remove consecutive duplicates (including last == first).
+        std::vector<dvec3> cleaned;
+        cleaned.reserve(polygon.size());
 
-        for (const glm::vec3& point : winding.points) {
-            center += point;
+        for (const dvec3& point : polygon) {
+            if (cleaned.empty() ||
+                glm::length(point - cleaned.back()) > kVertexDedupeEpsilon) {
+                cleaned.push_back(point);
+            }
         }
 
-        center /= static_cast<float>(winding.points.size());
+        while (cleaned.size() > 1 &&
+               glm::length(cleaned.front() - cleaned.back()) <= kVertexDedupeEpsilon) {
+            cleaned.pop_back();
+        }
 
-        // Construct two perpendicular vectors on the plane.
-        glm::vec3 reference = glm::abs(plane.normal.x) < 0.9f
-            ? glm::vec3(1.0f, 0.0f, 0.0f)
-            : glm::vec3(0.0f, 1.0f, 0.0f);
+        if (cleaned.size() < 3) {
+            return winding;
+        }
 
-        const glm::vec3 axis_x = glm::normalize(
-            glm::cross(reference, plane.normal)
-        );
-
-        const glm::vec3 axis_y = glm::cross(plane.normal, axis_x);
-
-        // Sort vertices by their angle around the center.
-        std::sort(
-            winding.points.begin(),
-            winding.points.end(),
-            [&](const glm::vec3& a, const glm::vec3& b) {
-                const glm::vec3 da = a - center;
-                const glm::vec3 db = b - center;
-
-                const float angle_a = std::atan2(
-                    glm::dot(da, axis_y),
-                    glm::dot(da, axis_x)
-                );
-
-                const float angle_b = std::atan2(
-                    glm::dot(db, axis_y),
-                    glm::dot(db, axis_x)
-                );
-
-                return angle_a < angle_b;
+        // A point near the starting quad means the brush is open on this side.
+        for (const dvec3& point : cleaned) {
+            if (std::abs(point.x) > kWorldExtent * 0.5 ||
+                std::abs(point.y) > kWorldExtent * 0.5 ||
+                std::abs(point.z) > kWorldExtent * 0.5) {
+                return winding;
             }
-        );
+        }
+
+        winding.points.reserve(cleaned.size());
+
+        for (const dvec3& point : cleaned) {
+            winding.points.emplace_back(
+                static_cast<float>(point.x),
+                static_cast<float>(point.y),
+                static_cast<float>(point.z)
+            );
+        }
 
         return winding;
     }
 
-    std::optional<Brush> ClipBrush(
-        const Brush& brush,
+    BrushGeometry ComputeBrushGeometry(const Brush& brush, float epsilon) {
+        BrushGeometry geometry;
+        geometry.windings.reserve(brush.sides.size());
+
+        for (uint32_t i = 0; i < brush.sides.size(); ++i) {
+            geometry.windings.push_back(
+                GenerateBrushSideWinding(brush, i, epsilon)
+            );
+        }
+
+        FinalizeGeometry(geometry);
+        return geometry;
+    }
+
+    GeometricBrush MakeGeometricBrush(Brush brush, float epsilon) {
+        GeometricBrush result;
+        result.geometry = ComputeBrushGeometry(brush, epsilon);
+        result.brush = std::move(brush);
+        return result;
+    }
+
+    namespace {
+        bool PlaneIsUsable(const Plane& plane, float epsilon) {
+            return std::isfinite(plane.normal.x) &&
+                std::isfinite(plane.normal.y) &&
+                std::isfinite(plane.normal.z) &&
+                std::isfinite(plane.distance) &&
+                glm::length(plane.normal) > epsilon;
+        }
+
+        // Builds a piece from `source` plus one cap plane. Sides that no longer
+        // produce a face are dropped. Returns nullopt if nothing is left.
+        std::optional<GeometricBrush> BuildClippedPiece(
+            const Brush& source,
+            const Plane& cap_plane,
+            float epsilon
+        ) {
+            Brush candidate = source;
+            candidate.sides.push_back(BrushSide{
+                .plane = cap_plane,
+                .material_path = kDefaultBrushCapMaterial,
+                .on_node = true,
+                .visible = false,
+            });
+
+            GeometricBrush piece;
+            piece.brush.contents = source.contents;
+            piece.brush.detail = source.detail;
+
+            for (uint32_t i = 0; i < candidate.sides.size(); ++i) {
+                Winding winding = GenerateBrushSideWinding(candidate, i, epsilon);
+
+                if (!winding.Empty()) {
+                    piece.brush.sides.push_back(std::move(candidate.sides[i]));
+                    piece.geometry.windings.push_back(std::move(winding));
+                }
+            }
+
+            if (piece.brush.sides.empty()) {
+                return std::nullopt;
+            }
+
+            FinalizeGeometry(piece.geometry);
+            return piece;
+        }
+    }
+
+    std::optional<GeometricBrush> ClipGeometricBrush(
+        const GeometricBrush& brush,
         const Plane& clipping_plane,
         float epsilon
     ) {
         Plane plane = clipping_plane;
         plane.Normalize();
 
-        if (!std::isfinite(plane.normal.x) ||
-            !std::isfinite(plane.normal.y) ||
-            !std::isfinite(plane.normal.z) ||
-            !std::isfinite(plane.distance) ||
-            glm::length(plane.normal) <= epsilon) {
+        if (!PlaneIsUsable(plane, epsilon)) {
             return std::nullopt;
         }
 
         bool has_inside = false;
         bool has_outside = false;
 
-        for (uint32_t side_index = 0;
-             side_index < brush.sides.size();
-             ++side_index) {
-
-            const Winding winding = GenerateBrushSideWinding(
-                brush,
-                side_index,
-                epsilon
-            );
-
-            for (const glm::vec3& point : winding.points) {
-                const float distance = plane.SignedDistance(point);
-
-                if (distance > epsilon) {
-                    has_outside = true;
-                } else {
-                    has_inside = true;
-                }
+        for (const glm::vec3& point : brush.geometry.vertices) {
+            if (plane.SignedDistance(point) > epsilon) {
+                has_outside = true;
+            } else {
+                has_inside = true;
             }
         }
 
@@ -174,53 +350,36 @@ namespace CE::BSPC {
             return brush;
         }
 
-        Brush clipped;
-        Brush candidate = brush;
-        candidate.sides.push_back(
-            BrushSide{plane, kDefaultBrushCapMaterial}
+        return BuildClippedPiece(brush.brush, plane, epsilon);
+    }
+
+    std::optional<Brush> ClipBrush(
+        const Brush& brush,
+        const Plane& clipping_plane,
+        float epsilon
+    ) {
+        std::optional<GeometricBrush> clipped = ClipGeometricBrush(
+            MakeGeometricBrush(brush, epsilon),
+            clipping_plane,
+            epsilon
         );
 
-        for (uint32_t side_index = 0;
-             side_index < candidate.sides.size();
-             ++side_index) {
-
-            const Winding winding = GenerateBrushSideWinding(
-                candidate,
-                side_index,
-                epsilon
-            );
-
-            if (!winding.Empty()) {
-                clipped.sides.push_back(candidate.sides[side_index]);
-            }
-        }
-
-        if (clipped.sides.empty()) {
+        if (!clipped.has_value()) {
             return std::nullopt;
         }
 
-        return clipped;
+        return std::move(clipped->brush);
     }
 
-    Result<BrushSplit> SplitBrush(
-        const Brush& brush,
+    Result<GeometricBrushSplit> SplitGeometricBrush(
+        const GeometricBrush& brush,
         const Plane& splitting_plane,
         float epsilon
     ) {
-        const Status brush_status = ValidateBrush(brush, epsilon);
-
-        if (brush_status.HasError()) {
-            return brush_status.GetError();
-        }
-
         Plane plane = splitting_plane;
         plane.Normalize();
 
-        if (!std::isfinite(plane.normal.x) ||
-            !std::isfinite(plane.normal.y) ||
-            !std::isfinite(plane.normal.z) ||
-            !std::isfinite(plane.distance) ||
-            glm::length(plane.normal) <= epsilon) {
+        if (!PlaneIsUsable(plane, epsilon)) {
             return Error{
                 "Splitting plane is invalid.",
                 "Splitting plane",
@@ -231,28 +390,17 @@ namespace CE::BSPC {
         bool has_front = false;
         bool has_back = false;
 
-        for (uint32_t side_index = 0;
-             side_index < brush.sides.size();
-             ++side_index) {
+        for (const glm::vec3& point : brush.geometry.vertices) {
+            const float distance = plane.SignedDistance(point);
 
-            const Winding winding = GenerateBrushSideWinding(
-                brush,
-                side_index,
-                epsilon
-            );
-
-            for (const glm::vec3& point : winding.points) {
-                const float distance = plane.SignedDistance(point);
-
-                if (distance > epsilon) {
-                    has_front = true;
-                } else if (distance < -epsilon) {
-                    has_back = true;
-                }
+            if (distance > epsilon) {
+                has_front = true;
+            } else if (distance < -epsilon) {
+                has_back = true;
             }
         }
 
-        BrushSplit split;
+        GeometricBrushSplit split;
 
         if (!has_front && !has_back) {
             return split;
@@ -272,8 +420,8 @@ namespace CE::BSPC {
         front_plane.normal = -front_plane.normal;
         front_plane.distance = -front_plane.distance;
 
-        split.back = ClipBrush(brush, plane, epsilon);
-        split.front = ClipBrush(brush, front_plane, epsilon);
+        split.back = BuildClippedPiece(brush.brush, plane, epsilon);
+        split.front = BuildClippedPiece(brush.brush, front_plane, epsilon);
 
         if (!split.back.has_value() || !split.front.has_value()) {
             return Error{
@@ -283,13 +431,21 @@ namespace CE::BSPC {
             };
         }
 
-        const Status back_status = ValidateBrush(*split.back, epsilon);
+        const Status back_status = ValidateBrush(
+            split.back->brush,
+            split.back->geometry,
+            epsilon
+        );
 
         if (back_status.HasError()) {
             return back_status.GetError();
         }
 
-        const Status front_status = ValidateBrush(*split.front, epsilon);
+        const Status front_status = ValidateBrush(
+            split.front->brush,
+            split.front->geometry,
+            epsilon
+        );
 
         if (front_status.HasError()) {
             return front_status.GetError();
@@ -298,10 +454,86 @@ namespace CE::BSPC {
         return split;
     }
 
+    Result<BrushSplit> SplitBrush(
+        const Brush& brush,
+        const Plane& splitting_plane,
+        float epsilon
+    ) {
+        const GeometricBrush geometric = MakeGeometricBrush(brush, epsilon);
+        const Status brush_status = ValidateBrush(
+            geometric.brush,
+            geometric.geometry,
+            epsilon
+        );
+
+        if (brush_status.HasError()) {
+            return brush_status.GetError();
+        }
+
+        const Result<GeometricBrushSplit> result = SplitGeometricBrush(
+            geometric,
+            splitting_plane,
+            epsilon
+        );
+
+        if (result.HasError()) {
+            return result.GetError();
+        }
+
+        BrushSplit split;
+
+        if (result.Value().front.has_value()) {
+            split.front = result.Value().front->brush;
+        }
+
+        if (result.Value().back.has_value()) {
+            split.back = result.Value().back->brush;
+        }
+
+        return split;
+    }
+
     Status ValidateBrush(const Brush& brush, float epsilon) {
+        // Plane sanity must be checked before any geometry is generated, so
+        // only build geometry once the cheap checks pass.
+        constexpr float kNormalEpsilon = kPlaneNormalEpsilon;
+
+        if (brush.sides.size() >= 4) {
+            bool planes_ok = true;
+
+            for (const BrushSide& side : brush.sides) {
+                const glm::vec3& n = side.plane.normal;
+                const float len = glm::length(n);
+
+                if (!std::isfinite(n.x) || !std::isfinite(n.y) ||
+                    !std::isfinite(n.z) || !std::isfinite(side.plane.distance) ||
+                    len <= kNormalEpsilon ||
+                    glm::abs(len - 1.0f) > kNormalEpsilon) {
+                    planes_ok = false;
+                    break;
+                }
+            }
+
+            if (planes_ok) {
+                return ValidateBrush(
+                    brush,
+                    ComputeBrushGeometry(brush, epsilon),
+                    epsilon
+                );
+            }
+        }
+
+        return ValidateBrush(brush, BrushGeometry{}, epsilon);
+    }
+
+    Status ValidateBrush(
+        const Brush& brush,
+        const BrushGeometry& geometry,
+        float epsilon
+    ) {
         Errors errors;
 
-        constexpr float kNormalEpsilon = 0.0001f;
+        constexpr float kNormalEpsilon = kPlaneNormalEpsilon;
 
         const float area_epsilon = epsilon * epsilon;
         const float volume_epsilon = epsilon * epsilon * epsilon;
@@ -386,17 +618,7 @@ namespace CE::BSPC {
                     continue;
                 }
 
-                const float normal_dot = glm::dot(a.normal, b.normal);
-
-                const bool same_orientation =
-                    normal_dot > 1.0f - kNormalEpsilon &&
-                    glm::abs(a.distance - b.distance) <= epsilon;
-
-                const bool opposite_orientation =
-                    normal_dot < -1.0f + kNormalEpsilon &&
-                    glm::abs(a.distance + b.distance) <= epsilon;
-
-                if (same_orientation || opposite_orientation) {
+                if (PlanesEqual(a, b) || PlanesOpposite(a, b)) {
                     add_error(
                         "Brush contains coincident planes.",
                         "Sides " + std::to_string(i) +
@@ -406,22 +628,24 @@ namespace CE::BSPC {
             }
         }
 
-        // Winding generation assumes normalized, valid planes.
+        // Winding checks assume normalized, valid planes.
         if (!planes_valid) {
             return errors;
         }
 
-        float signed_volume = 0.0f;
-        bool volume_valid = true;
-
-        // Generate and validate every brush face.
-        for (uint32_t i = 0; i < brush.sides.size(); ++i) {
-            const Winding winding = GenerateBrushSideWinding(
-                brush,
-                i,
-                epsilon
+        if (geometry.windings.size() != brush.sides.size()) {
+            add_error(
+                "Brush geometry does not match its sides.",
+                "Brush"
             );
 
+            return errors;
+        }
+
+        bool volume_valid = true;
+
+        for (uint32_t i = 0; i < brush.sides.size(); ++i) {
+            const Winding& winding = geometry.windings[i];
             const std::string context = "Side " + std::to_string(i);
 
             if (winding.points.size() < 3) {
@@ -434,7 +658,7 @@ namespace CE::BSPC {
                 continue;
             }
 
-            // Calculate the polygon's area vector.
+            // Polygon area vector.
             glm::vec3 area_vector(0.0f);
 
             for (uint32_t j = 0; j < winding.points.size(); ++j) {
@@ -461,38 +685,20 @@ namespace CE::BSPC {
             }
 
             // Ensure the winding faces outward.
-            const Plane& plane = brush.sides[i].plane;
-
-            if (glm::dot(area_vector, plane.normal) <= 0.0f) {
+            if (glm::dot(area_vector, brush.sides[i].plane.normal) <= 0.0f) {
                 add_error(
                     "Brush face winding has an invalid orientation.",
                     context
                 );
 
                 volume_valid = false;
-                continue;
-            }
-
-            // Triangulate the polygon into a fan and accumulate
-            // its contribution to the signed polyhedron volume.
-            const glm::vec3& origin = winding.points[0];
-
-            for (uint32_t j = 1; j + 1 < winding.points.size(); ++j) {
-                const glm::vec3& a = winding.points[j];
-                const glm::vec3& b = winding.points[j + 1];
-
-                signed_volume += glm::dot(
-                    origin,
-                    glm::cross(a, b)
-                ) / 6.0f;
             }
         }
 
         // A closed convex brush must enclose a non-zero volume.
         if (volume_valid) {
-            const float volume = glm::abs(signed_volume);
-
-            if (!std::isfinite(volume) || volume <= volume_epsilon) {
+            if (!std::isfinite(geometry.volume) ||
+                geometry.volume <= volume_epsilon) {
                 add_error(
                     "Brush does not enclose a valid volume.",
                     "Brush"
