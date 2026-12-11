@@ -1,14 +1,19 @@
+
 #pragma once
 
 #include <variant>
+#include <vector>
 #include <utility>
 #include <stdexcept>
 #include <type_traits>
 #include <functional>
+#include <initializer_list>
 
 #include "ce_common/error.hpp"
 
 namespace CE {
+    using Errors = std::vector<Error>;
+
     // Result<T>: value types
     template<typename T>
     class [[nodiscard("Result must not be discarded!")]] Result {
@@ -23,13 +28,32 @@ namespace CE {
                 : mData(std::move(value)) {}
 
             Result(const Error& error)
-                : mData(error) {}
+                : mData(Errors{error}) {}
 
             Result(Error&& error)
-                : mData(std::move(error)) {}
+                : mData(Errors{std::move(error)}) {}
+
+            Result(const Errors& errors)
+                : mData(errors) {
+                ValidateErrors();
+            }
+
+            Result(Errors&& errors)
+                : mData(std::move(errors)) {
+                ValidateErrors();
+            }
+
+            Result(std::initializer_list<Error> errors)
+                : mData(Errors(errors)) {
+                ValidateErrors();
+            }
 
             bool HasValue() const noexcept {
                 return std::holds_alternative<T>(mData);
+            }
+
+            bool HasError() const noexcept {
+                return !HasValue();
             }
 
             explicit operator bool() const noexcept {
@@ -49,15 +73,27 @@ namespace CE {
             }
 
             Error& GetError() & {
-                return std::get<Error>(mData);
+                return GetErrors().front();
             }
 
             const Error& GetError() const & {
-                return std::get<Error>(mData);
+                return GetErrors().front();
             }
 
             Error&& GetError() && {
-                return std::get<Error>(std::move(mData));
+                return std::move(GetErrors().front());
+            }
+
+            Errors& GetErrors() & {
+                return std::get<Errors>(mData);
+            }
+
+            const Errors& GetErrors() const & {
+                return std::get<Errors>(mData);
+            }
+
+            Errors&& GetErrors() && {
+                return std::get<Errors>(std::move(mData));
             }
 
             T ValueOr(T fallback) const & {
@@ -85,7 +121,14 @@ namespace CE {
             }
 
         private:
-            std::variant<T, Error> mData;
+            void ValidateErrors() const {
+                if (std::get<Errors>(mData).empty()) {
+                    throw std::invalid_argument(
+                        "Result cannot contain an empty error list");
+                }
+            }
+
+            std::variant<T, Errors> mData;
     };
 
     // Result<T&>: reference results
@@ -96,13 +139,32 @@ namespace CE {
                 : mData(std::ref(value)) {}
 
             Result(const Error& error)
-                : mData(error) {}
+                : mData(Errors{error}) {}
 
             Result(Error&& error)
-                : mData(std::move(error)) {}
+                : mData(Errors{std::move(error)}) {}
+
+            Result(const Errors& errors)
+                : mData(errors) {
+                ValidateErrors();
+            }
+
+            Result(Errors&& errors)
+                : mData(std::move(errors)) {
+                ValidateErrors();
+            }
+
+            Result(std::initializer_list<Error> errors)
+                : mData(Errors(errors)) {
+                ValidateErrors();
+            }
 
             bool HasValue() const noexcept {
                 return std::holds_alternative<std::reference_wrapper<T>>(mData);
+            }
+
+            bool HasError() const noexcept {
+                return !HasValue();
             }
 
             explicit operator bool() const noexcept {
@@ -124,19 +186,38 @@ namespace CE {
             }
 
             Error& GetError() & {
-                return std::get<Error>(mData);
+                return GetErrors().front();
             }
 
             const Error& GetError() const & {
-                return std::get<Error>(mData);
+                return GetErrors().front();
             }
 
             Error&& GetError() && {
-                return std::get<Error>(std::move(mData));
+                return std::move(GetErrors().front());
+            }
+
+            Errors& GetErrors() & {
+                return std::get<Errors>(mData);
+            }
+
+            const Errors& GetErrors() const & {
+                return std::get<Errors>(mData);
+            }
+
+            Errors&& GetErrors() && {
+                return std::get<Errors>(std::move(mData));
             }
 
         private:
-            std::variant<std::reference_wrapper<T>, Error> mData;
+            void ValidateErrors() const {
+                if (std::get<Errors>(mData).empty()) {
+                    throw std::invalid_argument(
+                        "Result cannot contain an empty error list");
+                }
+            }
+
+            std::variant<std::reference_wrapper<T>, Errors> mData;
     };
 
     // Result<void>
@@ -147,13 +228,32 @@ namespace CE {
                 : mData(std::monostate{}) {}
 
             Result(const Error& error)
-                : mData(error) {}
+                : mData(Errors{error}) {}
 
             Result(Error&& error)
-                : mData(std::move(error)) {}
+                : mData(Errors{std::move(error)}) {}
+
+            Result(const Errors& errors)
+                : mData(errors) {
+                ValidateErrors();
+            }
+
+            Result(Errors&& errors)
+                : mData(std::move(errors)) {
+                ValidateErrors();
+            }
+
+            Result(std::initializer_list<Error> errors)
+                : mData(Errors(errors)) {
+                ValidateErrors();
+            }
 
             bool HasValue() const noexcept {
                 return std::holds_alternative<std::monostate>(mData);
+            }
+
+            bool HasError() const noexcept {
+                return !HasValue();
             }
 
             explicit operator bool() const noexcept {
@@ -167,19 +267,38 @@ namespace CE {
             }
 
             Error& GetError() & {
-                return std::get<Error>(mData);
+                return GetErrors().front();
             }
 
             const Error& GetError() const & {
-                return std::get<Error>(mData);
+                return GetErrors().front();
             }
 
             Error&& GetError() && {
-                return std::get<Error>(std::move(mData));
+                return std::move(GetErrors().front());
+            }
+
+            Errors& GetErrors() & {
+                return std::get<Errors>(mData);
+            }
+
+            const Errors& GetErrors() const & {
+                return std::get<Errors>(mData);
+            }
+
+            Errors&& GetErrors() && {
+                return std::get<Errors>(std::move(mData));
             }
 
         private:
-            std::variant<std::monostate, Error> mData;
+            void ValidateErrors() const {
+                if (std::get<Errors>(mData).empty()) {
+                    throw std::invalid_argument(
+                        "Result cannot contain an empty error list");
+                }
+            }
+
+            std::variant<std::monostate, Errors> mData;
     };
 
     using Status = Result<void>;

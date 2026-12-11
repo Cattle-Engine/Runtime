@@ -1,6 +1,8 @@
 #pragma once
 
-#include <glm/ext/quaternion_geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/quaternion.hpp>
 #include <glm/vec3.hpp>
 
 namespace CE::BSPC {
@@ -39,6 +41,10 @@ namespace CE::BSPC {
             plane.distance = glm::dot(plane.normal, a);
 
             return plane;
+        }
+
+        void Rotate(const glm::quat& rotation) {
+            normal = rotation * normal;
         }
     };
 }
