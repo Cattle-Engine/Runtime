@@ -80,6 +80,8 @@ namespace CE::BSPC {
         float epsilon = 0.01f
     );
 
+    Plane GetNodePlane(const BspTree& tree, const BspNode& node);
+
     // Bitwise OR of every brush's contents in the leaf.
     uint32_t GetLeafContents(const BspNode& node);
 

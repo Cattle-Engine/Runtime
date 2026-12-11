@@ -81,18 +81,27 @@ namespace CE::BSPC {
         }
     };
 
-    inline bool PlanesEqual(const Plane& a, const Plane& b) {
+    inline bool PlanesEqual(
+        const Plane& a,
+        const Plane& b,
+        float epsilon = kPlaneDistanceEpsilon
+    ) {
         return std::abs(a.normal.x - b.normal.x) < kPlaneNormalEpsilon &&
             std::abs(a.normal.y - b.normal.y) < kPlaneNormalEpsilon &&
             std::abs(a.normal.z - b.normal.z) < kPlaneNormalEpsilon &&
-            std::abs(a.distance - b.distance) < kPlaneDistanceEpsilon;
+            std::abs(a.distance - b.distance) < epsilon;
     }
 
-    inline bool PlanesOpposite(const Plane& a, const Plane& b) {
+    inline bool PlanesOpposite(
+        const Plane& a,
+        const Plane& b,
+        float epsilon = kPlaneDistanceEpsilon
+    ) {
         const Plane opposite{
             -b.normal,
             -b.distance,
         };
-        return PlanesEqual(a, opposite);
+
+        return PlanesEqual(a, opposite, epsilon);
     }
 }

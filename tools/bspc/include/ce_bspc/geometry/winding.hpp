@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ce_bspc/geometry/plane.hpp"
+
 #include <glm/vec3.hpp>
 
 #include <vector>
@@ -21,4 +23,23 @@ namespace CE::BSPC {
             points.clear();
         }
     };
+
+    struct WindingSplit {
+        Winding front;
+        Winding back;
+    };
+
+    WindingSplit SplitWinding(
+        const Winding& winding,
+        const Plane& plane,
+        float epsilon
+    );
+
+    Winding ChopWinding(
+        const Winding& winding,
+        const Plane& plane,
+        float epsilon
+    );
+
+    Winding BaseWindingForPlane(const Plane& plane, float extent);
 }

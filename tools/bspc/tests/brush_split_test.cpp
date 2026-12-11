@@ -1,5 +1,7 @@
 #include "ce_bspc/geometry/brush.hpp"
 #include "ce_bspc/bsp/bsp_tree.hpp"
+#include "ce_bspc/bsp/portal.hpp"
+#include "ce_bspc/geometry/winding.hpp"
 
 #include <glm/gtc/constants.hpp>
 
@@ -14,6 +16,38 @@
 namespace {
     using namespace CE;
     using namespace CE::BSPC;
+
+    float WindingArea(const Winding& winding) {
+        if (winding.points.size() < 3) {
+            return 0.0f;
+        }
+
+        glm::vec3 area(0.0f);
+
+        for (uint32_t i = 0; i < winding.Size(); ++i) {
+            area += glm::cross(
+                winding.points[i],
+                winding.points[(i + 1) % winding.Size()]
+            );
+        }
+
+        return glm::length(area) * 0.5f;
+    }
+
+    bool HasDuplicatePoints(const Winding& winding, float epsilon) {
+        const float epsilon_squared = epsilon * epsilon;
+
+        for (uint32_t i = 0; i < winding.Size(); ++i) {
+            const glm::vec3& a = winding.points[i];
+            const glm::vec3& b = winding.points[(i + 1) % winding.Size()];
+
+            if (glm::dot(a - b, a - b) <= epsilon_squared) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     void Require(bool condition, const char* message) {
         if (!condition) {
@@ -270,6 +304,97 @@ int main() {
             }
         }
         Require(solid_leaves == 1, "single cube should produce exactly one solid leaf");
+    }
+
+    {
+        // One x=0 split produces two half-world leaves.  Their shared portal
+        // is a 4x4 square and each leaf has five world-boundary portals.
+        BspTree tree;
+        tree.planes.push_back(Plane{{1.0f, 0.0f, 0.0f}, 0.0f});
+        tree.nodes = {
+            BspNode{.plane_index = 0, .children = {1, 2}},
+            BspNode{},
+            BspNode{},
+        };
+
+        const Result<PortalGraph> result = BuildPortalGraph(
+            tree, glm::vec3(2.0f), 0.001f
+        );
+        Require(result.HasValue(), "portal graph build should succeed");
+
+        const PortalGraph& graph = result.Value();
+        Require(graph.portals.size() == 11, "split world should have ten boundary portals and one internal portal");
+
+        uint32_t boundary_portals = 0;
+        uint32_t internal_portals = 0;
+
+        for (const Portal& portal : graph.portals) {
+            Require(WindingArea(portal.winding) > 0.001f, "portals must have area");
+
+            if (portal.leaves[1] == -1) {
+                ++boundary_portals;
+                Require(
+                    portal.leaves[0] == 1 || portal.leaves[0] == 2,
+                    "boundary portal must reference a leaf"
+                );
+                continue;
+            }
+
+            ++internal_portals;
+            Require(
+                portal.leaves[0] == 1 && portal.leaves[1] == 2,
+                "internal portal should connect front and back leaves"
+            );
+            Require(
+                std::abs(WindingArea(portal.winding) - 16.0f) <= 0.001f,
+                "internal portal should cover the whole split face"
+            );
+
+            for (const glm::vec3& point : portal.winding.points) {
+                Require(std::abs(point.x) <= 0.001f, "internal portal must lie on x=0");
+            }
+        }
+
+        Require(boundary_portals == 10, "each half-world should have five boundary portals");
+        Require(internal_portals == 1, "split world should have one internal portal");
+    }
+
+    {
+        // A second split in the root's front half must divide the root portal
+        // as well as create its own portal: three leaf-to-leaf portals total.
+        BspTree tree;
+        tree.planes = {
+            Plane{{1.0f, 0.0f, 0.0f}, 0.0f},
+            Plane{{0.0f, 1.0f, 0.0f}, 0.0f},
+        };
+        tree.nodes = {
+            BspNode{.plane_index = 0, .children = {1, 2}},
+            BspNode{.plane_index = 2, .children = {3, 4}},
+            BspNode{},
+            BspNode{},
+            BspNode{},
+        };
+
+        const Result<PortalGraph> result = BuildPortalGraph(
+            tree, glm::vec3(2.0f), 0.001f
+        );
+        Require(result.HasValue(), "nested portal graph build should succeed");
+
+        uint32_t internal_portals = 0;
+
+        for (const Portal& portal : result.Value().portals) {
+            if (portal.leaves[1] == -1) {
+                continue;
+            }
+
+            ++internal_portals;
+            Require(
+                std::abs(WindingArea(portal.winding) - 8.0f) <= 0.001f,
+                "each nested internal portal should cover one half face"
+            );
+        }
+
+        Require(internal_portals == 3, "nested split should create three internal portals");
     }
 
     {
@@ -613,6 +738,221 @@ int main() {
         std::cout << "400-brush build: " << elapsed << " ms, "
                   << result.Value().nodes.size() << " nodes, "
                   << "split_failures=" << result.Value().stats.split_failures << '\n';
+    }
+
+    {
+        constexpr float epsilon = 0.001f;
+
+        // A square in the XY plane, centered around the origin.
+        Winding square{
+            .points = {
+                {-5.0f, -5.0f, 0.0f},
+                { 5.0f, -5.0f, 0.0f},
+                { 5.0f,  5.0f, 0.0f},
+                {-5.0f,  5.0f, 0.0f},
+            }
+        };
+
+        const float original_area = WindingArea(square);
+
+        Require(original_area == 100.0f, "square area should be 100");
+
+        // Test 1: Split square through its center.
+        {
+            const Plane plane{{1.0f, 0.0f, 0.0f}, 0.0f};
+
+            const WindingSplit split = SplitWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(!split.front.Empty(), "center split needs front winding");
+            Require(!split.back.Empty(), "center split needs back winding");
+
+            Require(split.front.Size() == 4, "front should have four points");
+            Require(split.back.Size() == 4, "back should have four points");
+
+            Require(
+                std::abs(WindingArea(split.front) - 50.0f) <= epsilon,
+                "front area should be 50"
+            );
+
+            Require(
+                std::abs(WindingArea(split.back) - 50.0f) <= epsilon,
+                "back area should be 50"
+            );
+
+            Require(
+                std::abs(
+                    WindingArea(split.front) +
+                    WindingArea(split.back) -
+                    original_area
+                ) <= epsilon,
+                "split areas should add up to original area"
+            );
+
+            Require(
+                !HasDuplicatePoints(split.front, epsilon),
+                "front must not contain duplicate points"
+            );
+
+            Require(
+                !HasDuplicatePoints(split.back, epsilon),
+                "back must not contain duplicate points"
+            );
+        }
+
+        // Test 2: Split square off-center.
+        {
+            const Plane plane{{1.0f, 0.0f, 0.0f}, 2.0f};
+
+            const WindingSplit split = SplitWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(!split.front.Empty(), "off-center front should exist");
+            Require(!split.back.Empty(), "off-center back should exist");
+
+            Require(
+                std::abs(WindingArea(split.front) - 30.0f) <= epsilon,
+                "front area should be 30"
+            );
+
+            Require(
+                std::abs(WindingArea(split.back) - 70.0f) <= epsilon,
+                "back area should be 70"
+            );
+        }
+
+        // Test 3: Entirely front.
+        {
+            const Plane plane{{1.0f, 0.0f, 0.0f}, -6.0f};
+
+            const WindingSplit split = SplitWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(!split.front.Empty(), "front-only split needs front");
+            Require(split.back.Empty(), "front-only split must omit back");
+
+            Require(
+                std::abs(WindingArea(split.front) - original_area) <= epsilon,
+                "front-only split must preserve area"
+            );
+        }
+
+        // Test 4: Entirely back.
+        {
+            const Plane plane{{1.0f, 0.0f, 0.0f}, 6.0f};
+
+            const WindingSplit split = SplitWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(split.front.Empty(), "back-only split must omit front");
+            Require(!split.back.Empty(), "back-only split needs back");
+
+            Require(
+                std::abs(WindingArea(split.back) - original_area) <= epsilon,
+                "back-only split must preserve area"
+            );
+        }
+
+        // Test 5: Entirely on plane.
+        {
+            const Plane plane{{0.0f, 0.0f, 1.0f}, 0.0f};
+
+            const WindingSplit split = SplitWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(!split.front.Empty(), "on-plane winding needs front");
+            Require(!split.back.Empty(), "on-plane winding needs back");
+
+            Require(
+                std::abs(WindingArea(split.front) - original_area) <= epsilon,
+                "on-plane front must preserve area"
+            );
+
+            Require(
+                std::abs(WindingArea(split.back) - original_area) <= epsilon,
+                "on-plane back must preserve area"
+            );
+        }
+
+        // Test 6: ChopWinding keeps only the back half.
+        {
+            const Plane plane{{1.0f, 0.0f, 0.0f}, 0.0f};
+
+            const Winding chopped = ChopWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(!chopped.Empty(), "chop should produce a winding");
+
+            Require(
+                std::abs(WindingArea(chopped) - 50.0f) <= epsilon,
+                "chop should preserve only the back half"
+            );
+
+            for (const glm::vec3& point : chopped.points) {
+                Require(
+                    plane.SignedDistance(point) <= epsilon,
+                    "chopped points must be behind the plane"
+                );
+            }
+        }
+
+        // Test 7: Degenerate input.
+        {
+            Winding line{
+                .points = {
+                    {0.0f, 0.0f, 0.0f},
+                    {5.0f, 0.0f, 0.0f},
+                }
+            };
+
+            const WindingSplit split = SplitWinding(
+                line,
+                Plane{{1.0f, 0.0f, 0.0f}, 0.0f},
+                epsilon
+            );
+
+            Require(split.front.Empty(), "line front should be empty");
+            Require(split.back.Empty(), "line back should be empty");
+        }
+
+        // Test 8: Split along an existing edge.
+        {
+            const Plane plane{{1.0f, 0.0f, 0.0f}, -5.0f};
+
+            const WindingSplit split = SplitWinding(
+                square,
+                plane,
+                epsilon
+            );
+
+            Require(!split.front.Empty(), "edge split should retain front");
+            Require(split.back.Empty(), "edge split should omit back");
+
+            Require(
+                std::abs(WindingArea(split.front) - original_area) <= epsilon,
+                "edge split should preserve original area"
+            );
+        }
+
+        std::cout << "Winding split tests passed.\n";
     }
 
     std::cout << "All brush split and BSP tests passed.\n";

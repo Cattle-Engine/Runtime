@@ -3,6 +3,7 @@
 #include "ce_bspc/geometry/geometry.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -33,8 +34,9 @@ namespace CE::BSPC {
             return work;
         }
 
-        bool PlanesCoplanar(const Plane& a, const Plane& b) {
-            return PlanesEqual(a, b) || PlanesOpposite(a, b);
+        bool PlanesCoplanar(const Plane& a, const Plane& b, float epsilon) {
+            return PlanesEqual(a, b, epsilon) ||
+                PlanesOpposite(a, b, epsilon);
         }
 
         Plane DecodePlane(const BspTree& tree, int32_t encoded) {
@@ -160,7 +162,7 @@ namespace CE::BSPC {
                     uint32_t found = std::numeric_limits<uint32_t>::max();
 
                     for (const uint32_t entry_index : bucket) {
-                        if (PlanesCoplanar(plane, entries[entry_index].plane)) {
+                        if (PlanesCoplanar(plane, entries[entry_index].plane, epsilon)) {
                             found = entry_index;
                             break;
                         }
@@ -249,7 +251,8 @@ namespace CE::BSPC {
 
         void MarkCoplanarSides(
             std::vector<WorkBrush>& brushes,
-            const Plane& splitter
+            const Plane& splitter,
+            float epsilon
         ) {
             for (WorkBrush& work : brushes) {
                 const BrushGeometry& geometry = work.gb.geometry;
@@ -262,13 +265,13 @@ namespace CE::BSPC {
                         std::abs(splitter.normal.y) * half.y +
                         std::abs(splitter.normal.z) * half.z;
 
-                    if (std::abs(splitter.SignedDistance(center)) - radius > 0.1f) {
+                    if (std::abs(splitter.SignedDistance(center)) - radius > epsilon) {
                         continue;
                     }
                 }
 
                 for (uint32_t i = 0; i < work.gb.brush.sides.size(); ++i) {
-                    if (PlanesCoplanar(work.side_planes[i], splitter)) {
+                    if (PlanesCoplanar(work.side_planes[i], splitter, epsilon)) {
                         work.gb.brush.sides[i].on_node = true;
                     }
                 }
@@ -374,8 +377,8 @@ namespace CE::BSPC {
             brushes.clear();
             brushes.shrink_to_fit();
 
-            MarkCoplanarSides(front_brushes, split_plane);
-            MarkCoplanarSides(back_brushes, split_plane);
+            MarkCoplanarSides(front_brushes, split_plane, epsilon);
+            MarkCoplanarSides(back_brushes, split_plane, epsilon);
 
             const int32_t node_index = static_cast<int32_t>(tree.nodes.size());
             tree.nodes.emplace_back();
@@ -518,8 +521,6 @@ namespace CE::BSPC {
     }
 
     int32_t InternPlane(BspTree& tree, const Plane& input, float epsilon) {
-        (void)epsilon;
-
         Plane plane = input;
         plane.Normalize();
 
@@ -748,5 +749,19 @@ namespace CE::BSPC {
         }
 
         return contents;
+    }
+
+    Plane GetNodePlane(const BspTree& tree, const BspNode& node) {
+        const int32_t encoded = node.plane_index;
+        const int32_t plane_index = encoded / 2;
+
+        Plane plane = tree.planes[plane_index];
+
+        if ((encoded & 1) != 0) {
+            plane.normal = -plane.normal;
+            plane.distance = -plane.distance;
+        }
+
+        return plane;
     }
 }
